@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { demoContext, itemById, ITEMS } from '../src/game/items';
-import { mirrored, placeOnBall, type Tool } from '../src/game/placing';
+import { mirrored, placeOnBall, rollOf, type Tool } from '../src/game/placing';
 import { Ball, Stack } from '../src/game/stack';
 import { welcomeField } from '../src/game/welcome';
 import { cleanField, cleanSettings, DEFAULT_SETTINGS } from '../src/storage';
@@ -46,6 +46,19 @@ describe('items', () => {
     const back = mirrored(s, mirrored(s, dir)!)!;
     expect(back.distanceTo(dir)).toBeLessThan(1e-9);
     expect(mirrored(s, s.faceDir())).toBeNull();
+  });
+  it('knows how far an item was turned, so moving it keeps the turn', () => {
+    const s = snowman();
+    s.facing = 0.4;
+    for (const def of ITEMS) {
+      if (def.on === 'ground' || def.placement === 'wrap') continue;
+      for (const flip of [false, true]) {
+        for (const dir of [new THREE.Vector3(0.3, 0.2, 0.9), new THREE.Vector3(-0.5, 0.75, 0.4)]) {
+          const data = placeOnBall(s, { def, color: '#fff', roll: 0.7, size: 1.2 }, 1, dir.clone().normalize(), flip);
+          expect(rollOf(s, 1, data), `${def.id} ${flip}`).toBeCloseTo(0.7, 4);
+        }
+      }
+    }
   });
   it('mirrors around the nose when there is one', () => {
     const s = snowman();

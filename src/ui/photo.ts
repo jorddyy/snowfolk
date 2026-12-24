@@ -3,10 +3,10 @@ import { language, t } from '../i18n';
 export type Frame = 'postcard' | 'instant' | 'plain';
 export const PHOTO = { w: 1800, h: 1200 };
 
-/** Size of the viewfinder on screen, always 3:2. */
-export function frameBox(): { w: number; h: number } {
+/** Size of the viewfinder on screen: 3:2, or square for an instant print. */
+export function frameBox(frame: Frame): { w: number; h: number } {
   const h = Math.min(window.innerHeight * 0.74, (window.innerWidth * 0.86) / 1.5);
-  return { w: Math.round(h * 1.5), h: Math.round(h) };
+  return { w: Math.round(frame === 'instant' ? h : h * 1.5), h: Math.round(h) };
 }
 
 const TITLE = "'Bagel Fat One', sans-serif";

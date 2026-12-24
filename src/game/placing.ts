@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { clamp } from '../core/math';
-import type { ItemDef } from './items';
+import { type ItemDef, itemById } from './items';
 import type { DecoData, Stack } from './stack';
 
 export interface Tool {
@@ -10,6 +10,8 @@ export interface Tool {
   roll: number;
   /** 1 is the normal size. */
   size: number;
+  /** Moving something that is already there: never adds a mirrored copy. */
+  single?: boolean;
 }
 
 const Y = new THREE.Vector3(0, 1, 0);
@@ -96,6 +98,24 @@ export function placeOnBall(stack: Stack, tool: Tool, index: number, dirIn: THRE
     s,
     ...(flip ? { flip: true } : {}),
   };
+}
+
+/** The turn an item was given when it was placed: the reverse of placeOnBall. */
+export function rollOf(stack: Stack, index: number, data: DecoData): number {
+  const def = itemById.get(data.item)!;
+  const q = new THREE.Quaternion().fromArray(data.q);
+  const dir = new THREE.Vector3();
+  if (def.placement === 'surface') dir.fromArray(data.p);
+  else if (def.placement === 'hat') {
+    const up = Y.clone().applyQuaternion(q);
+    const tilt = Math.acos(clamp(up.y, -1, 1));
+    if (tilt < 1e-3) dir.copy(Y);
+    else dir.set(up.x, 0, up.z).normalize().multiplyScalar(Math.sin(tilt * 2 + 0.42)).addScaledVector(Y, Math.cos(tilt * 2 + 0.42));
+  } else dir.copy(Z).applyQuaternion(q);
+  const plain = placeOnBall(stack, { def, color: data.color, roll: 0, size: 1 }, index, dir);
+  const turn = new THREE.Quaternion().fromArray(plain.q).invert().multiply(q);
+  const roll = 2 * Math.atan2(Math.abs(turn.y) > Math.abs(turn.z) ? turn.y : turn.z, turn.w);
+  return data.flip ? -roll : roll;
 }
 
 /** Where the middle of the face is: at the nose if there is one, otherwise straight ahead. */

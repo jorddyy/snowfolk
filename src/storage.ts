@@ -109,7 +109,11 @@ function write(key: string, value: unknown): void {
   }
 }
 
-export const loadField = () => cleanField(read(FIELD_KEY));
+/** Null when nothing was ever saved here; an empty field is a choice. */
+export const loadField = (): FieldData | null => {
+  const raw = read(FIELD_KEY);
+  return raw && typeof raw === 'object' ? cleanField(raw) : null;
+};
 export const saveField = (f: FieldData) => write(FIELD_KEY, f);
 export const loadSettings = () => cleanSettings(read(SETTINGS_KEY));
 export const saveSettings = (s: Settings) => write(SETTINGS_KEY, s);

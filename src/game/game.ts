@@ -16,8 +16,8 @@ import { demoContext, itemById, type ItemDef } from './items';
 import { Life, type WakeEvent } from './life';
 import { t } from '../i18n';
 import { randomLine, randomName } from './names';
-import { homeBall, mirrored, onPositiveSide, placeOnBall, type Tool } from './placing';
-import { canStack, growth, jointDistance, MAX_BALLS, MIN_RADIUS, sizeName, topSpeed } from './rules';
+import { homeBall, mirrored, onPositiveSide, placeOnBall, rollOf, type Tool } from './placing';
+import { canStack, type StackVerdict, growth, jointDistance, MAX_BALLS, MIN_RADIUS, sizeName, topSpeed } from './rules';
 import { Ball, Deco, Stack, type DecoData } from './stack';
 import { welcomeField } from './welcome';
 
@@ -28,6 +28,7 @@ export interface Hooks {
   /** Something changed that panels may show: tool, target, undo, counts. */
   onState(): void;
   onTag(tag: { x: number; y: number; text: string; warn?: boolean } | null): void;
+  /** An empty text hides the bubble. */
   onBubble(text: string, seconds: number): void;
   onBubbleMove(x: number, y: number): void;
   onToast(text: string): void;
@@ -59,6 +60,8 @@ interface Press {
   stack?: Stack;
   onTop?: boolean;
   restore?: string;
+  /** The item was already in hand, so a plain click puts it back. */
+  again?: boolean;
 }
 interface Ghost {
   key: string;
@@ -68,6 +71,7 @@ interface Ghost {
 }
 
 const UNDO_LIMIT = 60;
+const calmMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const v1 = new THREE.Vector3();
 const v2 = new THREE.Vector3();
 
@@ -75,6 +79,9 @@ const v2 = new THREE.Vector3();
 const FIELD_VIEW = { fov: 50, pitch: 0.155, shift: -0.14 };
 /** How far the view can tilt up to the sky. */
 const LOOK_UP = -0.5;
+
+/** The tool size that belongs to a ground item of scale `s`. */
+const groundSize = (def: ItemDef, s: number) => s / (def.id === 'robin' ? 1.3 : def.role === 'friend' || def.id === 'gift' ? 1 : 1.15);
 
 export class Game {
   readonly renderer: THREE.WebGLRenderer;
@@ -160,18 +167,25 @@ export class Game {
     this.applySettings();
 
     const saved = loadField();
-    this.restore(saved.stacks.length || saved.ground.length ? saved : welcomeField());
+    this.restore(saved ?? welcomeField());
 
     // The snowman nearest to the front stands beside the title, whoever that is.
     const host = this.stacks.filter((s) => s.isSnowman).sort((a, b) => b.z - a.z)[0];
-    this.rig.target.set((host?.x ?? 2.5) - 2.3, 1.75, (host?.z ?? -5.2) - 0.4);
+    const tall = Math.max(1, (host?.height ?? 0) / 3.2);
+    this.rig.target.set((host?.x ?? 2.5) - 2.3 * tall, 1.75 * tall, (host?.z ?? -5.2) - 0.4);
     this.rig.yaw = -0.1;
     this.rig.pitch = 0.07;
-    this.rig.distance = 9.5;
+    this.rig.distance = 9.5 * tall;
     this.rig.speed = 1.6;
     this.rig.snap();
     this.resize();
     this.listen();
+    // Prepare every material now, including hidden ones, so nothing stutters the first time it shows.
+    // The spare ball also keeps the snowball shader loaded when the field is empty.
+    const spare = new Ball(MIN_RADIUS);
+    spare.pivot.visible = false;
+    this.scene.add(spare.pivot);
+    this.post.compile(this.scene, this.rig.camera);
   }
 
   // ───────────────────────── Field state
@@ -194,6 +208,8 @@ export class Game {
     this.hoverDeco = null;
     for (const d of data.stacks) this.addStack(Stack.fromData(d));
     for (const g of data.ground) this.addFriend(g);
+    if (this.dancing) for (const life of this.lives.values()) life.setDancing(true);
+    this.hushBubble();
     this.refreshLanterns();
     this.shadowsDirty = true;
   }
@@ -210,7 +226,7 @@ export class Game {
     this.stacks = this.stacks.filter((x) => x !== s);
     this.lives.delete(s);
     this.hoverBall = null;
-    if (this.bubbleStack === s) this.bubbleTime = 0;
+    if (this.bubbleStack === s) this.hushBubble();
   }
 
   private addFriend(data: GroundItem): void {
@@ -237,12 +253,15 @@ export class Game {
   }
 
   undo(): void {
-    if (this.held || this.mode === 'waking' || this.mode === 'photo' || this.mode === 'title') return;
+    if (this.press || this.held || this.mode === 'waking' || this.mode === 'photo' || this.mode === 'title') return;
     const snap = this.undoStack.pop();
     if (!snap) return;
     const id = this.target?.id;
+    // Names are not part of undo: keep what is written in the name box.
+    const names = new Map(this.stacks.map((s) => [s.id, s.name]));
     this.clearGhost();
     this.restore(JSON.parse(snap) as FieldData);
+    for (const s of this.stacks) s.name = names.get(s.id) ?? s.name;
     this.target = this.stacks.find((s) => s.id === id && s.isSnowman) ?? null;
     if (!this.target && (this.mode === 'decorate' || this.mode === 'meet')) this.setMode('build');
     else if (this.mode === 'meet' && !this.target?.awake) this.setMode('decorate');
@@ -285,9 +304,11 @@ export class Game {
   // ───────────────────────── Modes
 
   setMode(mode: Mode): void {
+    this.cancelPress();
     const prev = this.mode;
     this.mode = mode;
-    this.press = null;
+    if (this.dancing && (mode === 'build' || mode === 'decorate')) this.setDancing(false);
+    if (prev === 'title') for (const s of this.stacks) s.root.visible = true;
     this.setTool(null);
     this.rig.speed = 5;
     this.rig.shift = 0;
@@ -330,9 +351,9 @@ export class Game {
 
   private frameSnowman(s: Stack, tray: boolean): void {
     this.rig.target.set(s.x, s.groundY + s.height * 0.5, s.z);
-    this.rig.distance = clamp(s.height * (tray ? 2.6 : 2.75), 3.4, 11);
+    this.rig.distance = clamp(s.height * (tray ? 2.6 : 2.75), 3.4, 22);
     this.rig.minDistance = 1.6;
-    this.rig.maxDistance = 14;
+    this.rig.maxDistance = Math.max(14, this.rig.distance * 1.3);
     // Seen from low down, so the sky stands behind it.
     this.rig.pitch = tray ? 0.075 : 0.05;
     this.rig.shift = tray ? 0.1 : 0.02;
@@ -380,7 +401,7 @@ export class Game {
     if (e === 'gather') this.sound.gather();
     if (e === 'burst') {
       this.sound.magic();
-      this.flash = 0.55;
+      this.flash = calmMotion.matches ? 0.12 : 0.55;
       this.magicGlow = 1.6;
       const colors = ['#ffd98a', '#9fe8ff', '#ff9ec4', '#c9b6ff', '#ffffff'].map((c) => new THREE.Color(c).multiplyScalar(2.2));
       for (const color of colors) {
@@ -438,12 +459,18 @@ export class Game {
     this.hooks.onBubble(text, seconds);
   }
 
+  private hushBubble(): void {
+    this.bubbleTime = 0;
+    this.bubbleStack = null;
+    this.hooks.onBubble('', 0);
+  }
+
   // ───────────────────────── Tools
 
-  setTool(def: ItemDef | null, color?: string, fromTray = false): void {
+  setTool(def: ItemDef | null, color?: string, fromTray = false, again = false): void {
     this.clearGhost();
     this.tool = def ? { def, color: color ?? def.colors?.[0] ?? '#ffffff', roll: 0, size: 1 } : null;
-    if (def && fromTray) this.press = { ...this.pointerPx, moved: false, kind: 'tray' };
+    if (def && fromTray) this.press = { ...this.pointerPx, moved: false, kind: 'tray', again };
     this.hooks.onState();
   }
   setToolColor(color: string): void {
@@ -484,17 +511,15 @@ export class Game {
       const wantsFlip = (d: THREE.Vector3) => !!def.pair && !onPositiveSide(target, d);
       const middle = Math.abs(dir.x * Math.cos(target.facing) - dir.z * Math.sin(target.facing)) < 0.09;
       plans.push({ ball: home, data: placeOnBall(target, tool, home, dir, wantsFlip(dir) && !middle) });
-      const other = def.pair && this.mirror ? mirrored(target, dir) : null;
+      const other = def.pair && this.mirror && !tool.single ? mirrored(target, dir) : null;
       if (other) plans.push({ ball: home, data: placeOnBall(target, tool, home, other, wantsFlip(other)) });
     } else if (def.on !== 'ball') {
       const p = raycastTerrain(ray, v1, 40);
       if (p && Math.hypot(p.x, p.z) < FIELD_RADIUS && !this.stacks.some((s) => Math.hypot(p.x - s.x, p.z - s.z) < s.base.radius * 0.85)) {
-        const toCam = Math.atan2(this.rig.camera.position.x - p.x, this.rig.camera.position.z - p.z);
-        const s = (def.role === 'friend' || def.id === 'gift' ? 1 : 1.15) * tool.size;
-        ground = { item: def.id, color: tool.color, x: p.x, z: p.z, yaw: toCam + tool.roll, s: def.id === 'robin' ? s * 1.3 : s };
+        ground = { item: def.id, color: tool.color, x: p.x, z: p.z, yaw: this.towardsCamera(p) + tool.roll, s: tool.size / groundSize(def, 1) };
       }
     }
-    const key = ground ? `g|${def.id}|${tool.color}` : plans.map((p) => `${p.ball}|${def.id}|${tool.color}|${!!p.data.flip}|${tool.size}`).join('&');
+    const key = ground ? `g|${def.id}|${tool.color}` : plans.map((p) => `${p.ball}|${def.id}|${tool.color}|${!!p.data.flip}|${Math.round(tool.size * 50)}`).join('&');
     if (key !== this.ghost.key) {
       this.clearGhost();
       this.ghost.key = key;
@@ -531,6 +556,11 @@ export class Game {
     const pulse = 1 + 0.025 * Math.sin(this.time * 6);
     this.ghost.decos.forEach((d) => d.inner.scale.setScalar(pulse));
     this.shadowsDirty = true;
+  }
+
+  private towardsCamera(p: { x: number; z: number }): number {
+    const cam = this.rig.camera.position;
+    return Math.atan2(cam.x - p.x, cam.z - p.z);
   }
 
   /** Puts the previewed item in place. Returns false when the pointer is not over a valid spot. */
@@ -574,7 +604,10 @@ export class Game {
 
   private listen(): void {
     const c = this.canvas;
-    c.addEventListener('contextmenu', (e) => e.preventDefault());
+    window.addEventListener('contextmenu', (e) => {
+      if (!(e.target instanceof HTMLInputElement) && (e.target as HTMLElement).id !== 'photo-result') e.preventDefault();
+    });
+    c.addEventListener('webglcontextrestored', () => this.recover());
     c.addEventListener('pointerdown', (e) => this.onDown(e));
     window.addEventListener('pointermove', (e) => this.onMove(e));
     window.addEventListener('pointerup', (e) => this.onUp(e));
@@ -588,6 +621,14 @@ export class Game {
     window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
     window.addEventListener('resize', () => this.resize());
     window.addEventListener('pagehide', () => this.saveNow());
+  }
+
+  /** The browser took the graphics chip away and gave it back: redraw what only lived there. */
+  private recover(): void {
+    this.quality.recover();
+    this.trail.clear();
+    for (const s of this.stacks) this.stampBase(s);
+    this.shadowsDirty = true;
   }
 
   private aim(e: PointerEvent | WheelEvent): void {
@@ -615,7 +656,7 @@ export class Game {
     return best;
   }
 
-  private pickDeco(): { deco: Deco; stack: Stack | null; friend: Friend | null } | null {
+  private pickDeco(): { deco: Deco; stack: Stack | null; friend: Friend | null; distance: number } | null {
     const objects: THREE.Object3D[] = this.friends.map((f) => f.deco.outer);
     this.target?.balls.forEach((b) => b.decos.forEach((d) => objects.push(d.outer)));
     const balls = this.target?.balls.map((b) => b.mesh) ?? [];
@@ -626,7 +667,7 @@ export class Game {
     if (!o) return null;
     const deco = o.userData.deco as Deco;
     const friend = this.friends.find((f) => f.deco === deco) ?? null;
-    return { deco, stack: friend ? null : this.target, friend };
+    return { deco, stack: friend ? null : this.target, friend, distance: hit.distance };
   }
 
   private onDown(e: PointerEvent): void {
@@ -634,7 +675,7 @@ export class Game {
     this.aim(e);
     const at = { x: e.clientX, y: e.clientY, moved: false };
     (document.activeElement as HTMLElement | null)?.blur?.();
-    if (e.button !== 0 || e.shiftKey) {
+    if (e.button !== 0 || (e.shiftKey && !this.tool)) {
       this.press = { ...at, kind: 'orbit' };
       return;
     }
@@ -674,10 +715,12 @@ export class Game {
         const restore = JSON.stringify(this.serialize());
         const { item, color, s } = hit.deco.data;
         const def = itemById.get(item)!;
-        const size = hit.friend ? 1 : this.sizeOf(hit.deco, s);
+        const size = hit.friend ? groundSize(def, s) : this.sizeOf(hit.deco, s);
+        const ball = hit.stack?.balls.findIndex((b) => b.decos.includes(hit.deco)) ?? -1;
+        const roll = hit.friend ? hit.friend.data.yaw - this.towardsCamera(hit.friend.data) : rollOf(hit.stack!, ball, hit.deco.data);
         this.removeDeco(hit);
         this.setTool(def, color);
-        if (this.tool) (this.tool as Tool).size = size;
+        Object.assign(this.tool!, { size, roll, single: true });
         this.press = { ...at, kind: 'carry', restore };
         return;
       }
@@ -742,15 +785,13 @@ export class Game {
       else this.decorate(p.stack);
     } else if (p.kind === 'tray') {
       // Dragged straight from the tray onto the snowman
-      if (p.moved && this.pointerInside) this.placeTool();
+      if (p.moved && this.pointerInside) {
+        if (this.placeTool()) this.setTool(null);
+      } else if (!p.moved && p.again) this.setTool(null);
     } else if (p.kind === 'carry') {
       const restore = p.restore!;
       if (!p.moved) {
-        this.clearGhost();
-        const id = this.target?.id;
-        this.restore(JSON.parse(restore) as FieldData);
-        this.target = this.stacks.find((s) => s.id === id) ?? null;
-        this.setTool(null);
+        this.putBack(restore);
       } else {
         this.remember(restore);
         if (!this.pointerInside || !this.placeTool(false)) this.sound.remove();
@@ -769,13 +810,19 @@ export class Game {
   }
 
   private cancelPress(): void {
-    if (this.press?.kind === 'roll') this.release();
-    if (this.press?.kind === 'carry') {
-      this.remember(this.press.restore!);
-      this.setTool(null);
-      this.changed();
-    }
+    const p = this.press;
     this.press = null;
+    if (p?.kind === 'roll') this.release();
+    if (p?.kind === 'carry') this.putBack(p.restore!);
+  }
+
+  /** Returns a decoration that was picked up to where it was. */
+  private putBack(field: string): void {
+    this.clearGhost();
+    const id = this.target?.id;
+    this.restore(JSON.parse(field) as FieldData);
+    this.target = this.stacks.find((s) => s.id === id) ?? null;
+    this.setTool(null);
   }
 
   /** Right-click: take off a decoration, or crumble a loose snowball. */
@@ -790,6 +837,14 @@ export class Game {
       this.changed();
     } else if (this.mode === 'build') {
       const pick = this.pickBall();
+      const friend = this.pickDeco();
+      if (friend?.friend && (!pick || friend.distance < pick.distance)) {
+        this.remember();
+        this.removeDeco(friend);
+        this.sound.remove();
+        this.changed();
+        return;
+      }
       if (!pick || pick.stack.isSnowman) return;
       this.remember();
       this.crumble(pick.stack);
@@ -811,11 +866,11 @@ export class Game {
   }
 
   resizeTool(factor: number): void {
-    if (this.tool) this.tool.size = Math.round(clamp(this.tool.size * factor, 0.6, 1.7) * 50) / 50;
+    if (this.tool) this.tool.size = clamp(this.tool.size * factor, 0.6, 1.7);
   }
 
   private onKey(e: KeyboardEvent): void {
-    if (e.target instanceof HTMLInputElement && e.target.type !== 'range') return;
+    if (e.target instanceof HTMLInputElement && e.target.type === 'text') return;
     if (document.querySelector('dialog[open]')) return;
     const k = e.key.toLowerCase();
     if ((e.ctrlKey || e.metaKey) && k === 'z') {
@@ -827,12 +882,13 @@ export class Game {
     if (this.tool && (k === '[' || k === ']')) this.tool.roll += k === '[' ? 0.14 : -0.14;
     if (this.tool && (k === '-' || k === '+' || k === '=')) this.resizeTool(k === '-' ? 0.92 : 1.09);
     if (k === 'escape') {
-      if (this.tool) this.setTool(null);
+      if (this.press?.kind === 'carry') this.cancelPress();
+      else if (this.tool) this.setTool(null);
       else if (this.mode === 'decorate' || this.mode === 'meet') this.setMode('build');
       else if (this.mode === 'photo') this.leavePhoto();
     }
     if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'w', 'a', 's', 'd', 'q', 'e'].includes(k)) {
-      if (e.target instanceof HTMLInputElement) return;
+      if (e.target instanceof HTMLInputElement && e.target.type === 'range') return;
       if (k.startsWith('arrow')) e.preventDefault();
       this.keys.add(k);
     }
@@ -841,6 +897,7 @@ export class Game {
   private beforePhoto: Mode = 'build';
   enterPhoto(): void {
     if (this.mode === 'photo' || this.mode === 'waking' || this.mode === 'title') return;
+    this.cancelPress();
     const target = this.target;
     this.beforePhoto = this.mode;
     this.setMode('photo');
@@ -918,7 +975,7 @@ export class Game {
     }
   }
 
-  private findOver(held: Held): { stack: Stack; verdict: ReturnType<typeof canStack> } | null {
+  private findOver(held: Held): { stack: Stack; verdict: StackVerdict | 'decorated' } | null {
     let best: Stack | null = null;
     let bestD = Infinity;
     const sphere = new THREE.Sphere();
@@ -948,6 +1005,7 @@ export class Game {
     }
     if (!best) return null;
     const s = best as Stack;
+    if (s.top.decos.length) return { stack: s, verdict: 'decorated' };
     return { stack: s, verdict: canStack(s.top.radius, held.ball.radius, s.balls.length) };
   }
 
@@ -960,7 +1018,7 @@ export class Game {
     const s = h.stack;
     const over = h.rolled > 0.3 || !h.fresh ? this.findOver(h) : null;
     const next = over?.verdict === 'ok' ? over.stack : null;
-    h.blocked = over && !next ? (over.verdict === 'too-tall' ? t('{n} balls is the limit', { n: MAX_BALLS }) : t('Too big to go on top')) : null;
+    h.blocked = over && !next ? (over.verdict === 'decorated' ? t('Take the decorations off its head first') : over.verdict === 'too-tall' ? t('{n} balls is the limit', { n: MAX_BALLS }) : t('Too big to go on top')) : null;
     if (next !== h.over) {
       if (next) {
         this.sound.lift();
@@ -1264,7 +1322,12 @@ export class Game {
     this.time += dt;
     this.frame++;
     snowUniforms.uTime.value = this.time;
-    if (this.mode === 'title') this.rig.yaw = -0.1 + Math.sin(this.time * 0.11) * 0.13;
+    if (this.mode === 'title') {
+      if (!calmMotion.matches) this.rig.yaw = -0.1 + Math.sin(this.time * 0.11) * 0.13;
+      // Nothing should block the view from right in front of the camera.
+      const cam = this.rig.camera.position;
+      for (const s of this.stacks) s.root.visible = Math.hypot(cam.x - s.x, cam.z - s.z) > 5;
+    }
     if (this.mode === 'waking') this.rig.yaw += dt * 0.12;
     this.updateKeys(dt);
     this.rig.update(dt, this.size.w / this.size.h);

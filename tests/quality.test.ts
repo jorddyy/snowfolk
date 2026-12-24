@@ -28,6 +28,18 @@ describe('automatic quality', () => {
     expect(r.level).toBe(2);
     expect(r.changes).toBeLessThan(5);
   });
+  it('recovers after something else slowed the computer down for a while', () => {
+    let clock = 0;
+    const g = new QualityGovernor(noTimer, 'auto', 5, () => {});
+    while (clock < 900) {
+      // 25 slow seconds, twice, in which only the lightest picture keeps up
+      const busy = (clock > 20 && clock < 45) || (clock > 100 && clock < 125);
+      const dt = busy && g.level > 0 ? 1 / 24 : 1 / 60;
+      g.tick(dt);
+      clock += dt;
+    }
+    expect(g.level).toBeGreaterThanOrEqual(3);
+  });
   it('leaves a chosen setting alone', () => {
     const g = new QualityGovernor(noTimer, 'fast', 4, () => {});
     for (let i = 0; i < 500; i++) g.tick(0.05);

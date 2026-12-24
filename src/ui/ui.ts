@@ -246,7 +246,7 @@ export class UI implements Hooks {
     $('#view').addEventListener('pointerdown', () => this.toggleSky(false));
     window.addEventListener('resize', () => this.syncFrame());
     window.addEventListener('keydown', (e) => {
-      if (e.target instanceof HTMLInputElement || e.ctrlKey || e.metaKey || e.altKey) return;
+      if ((e.target instanceof HTMLInputElement && e.target.type === 'text') || e.ctrlKey || e.metaKey || e.altKey) return;
       if (document.querySelector('dialog[open]')) return;
       const k = e.key.toLowerCase();
       if (k === 'm' && game.mode !== 'title') $('#sound').click();
@@ -319,6 +319,8 @@ export class UI implements Hooks {
       const wake = $('#wake');
       wake.textContent = t(g.target?.awake ? 'All done' : 'Bring to life');
       $('#tip').textContent = t(this.tip());
+      const name = $<HTMLInputElement>('#name');
+      if (document.activeElement !== name) name.value = g.target?.name ?? '';
     }
   }
 
@@ -335,6 +337,7 @@ export class UI implements Hooks {
   onBubble(text: string, seconds: number): void {
     const el = $('#bubble');
     el.hidden = true;
+    if (!text) return;
     el.textContent = text;
     void el.offsetWidth;
     el.hidden = false;
@@ -417,8 +420,9 @@ export class UI implements Hooks {
   private choose(id: string, fromPointer: boolean): void {
     const def = ITEMS.find((i) => i.id === id)!;
     this.game.sound.click();
-    if (this.game.tool?.def === def) this.game.setTool(null);
-    else this.game.setTool(def, this.colorOf(def.id, def.colors), fromPointer);
+    const again = this.game.tool?.def === def;
+    if (again && !fromPointer) this.game.setTool(null);
+    else this.game.setTool(def, this.colorOf(def.id, def.colors), fromPointer, again);
   }
 
   /** Portraits are drawn one per frame, so opening the tray never stutters. */
@@ -485,7 +489,7 @@ export class UI implements Hooks {
   // ───────────── Photo
 
   private syncFrame(): void {
-    const box = frameBox();
+    const box = frameBox(this.frame);
     const v = $('#viewfinder');
     v.style.width = `${box.w}px`;
     v.style.height = `${box.h}px`;
@@ -500,7 +504,7 @@ export class UI implements Hooks {
     flash.classList.remove('go');
     void flash.offsetWidth;
     flash.classList.add('go');
-    const picture = g.snapshot(PHOTO.w, PHOTO.h, frameBox().h / window.innerHeight);
+    const picture = g.snapshot(PHOTO.w, PHOTO.h, frameBox(this.frame).h / window.innerHeight);
     const names = g.stacks.filter((s) => s.isSnowman && s.name).map((s) => s.name);
     this.photoCanvas = composePhoto(picture, this.frame, g.target?.name || (names.length === 1 ? names[0] : ''));
     $<HTMLImageElement>('#photo-result').src = this.photoCanvas.toDataURL('image/jpeg', 0.9);

@@ -45,6 +45,7 @@ export const DUTCH = {
   'Take the decorations off first, then you can lift this ball.': 'Haal eerst de versiering eraf, dan kun je deze bal optillen.',
   'Keep rolling': 'Rol maar door',
   'Let go to stack': 'Laat los om te stapelen',
+  'Take the decorations off its head first': 'Haal eerst de versiering van het hoofd',
   'Too big to go on top': 'Te groot voor bovenop',
   '{n} balls is the limit': 'Hoger dan {n} ballen gaat niet',
   Snowball: 'Sneeuwbal',

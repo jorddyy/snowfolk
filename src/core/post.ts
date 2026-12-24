@@ -143,6 +143,13 @@ export class Post {
     });
   }
 
+  /** Builds the shaders for a scene ahead of time, as they will be needed for this pipeline. */
+  compile(scene: THREE.Scene, camera: THREE.Camera): void {
+    this.renderer.setRenderTarget(this.sceneRT);
+    this.renderer.compile(scene, camera);
+    this.renderer.setRenderTarget(null);
+  }
+
   private pass(mat: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget | null): void {
     this.quad.material = mat;
     this.renderer.setRenderTarget(target);

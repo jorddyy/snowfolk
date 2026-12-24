@@ -184,16 +184,17 @@ export class Sound {
       this.barTime += bar * eighth;
     }
     if (this.noteIndex >= melody.length && this.barIndex >= chords.length && ctx.currentTime > this.queueTime - 0.4) {
-      this.restart(dancing ? this.queueTime : ctx.currentTime + 7);
+      // The dance tune is a whole number of beats long, so dancers just keep counting.
+      this.restart(dancing ? this.queueTime : ctx.currentTime + 7, dancing);
     }
   }
 
-  private restart(t: number): void {
+  private restart(t: number, looping = false): void {
     this.noteIndex = 0;
     this.barIndex = 0;
     this.queueTime = t;
     this.barTime = t;
-    if (this.tune === JINGLE_BELLS) this.danceStart = t;
+    if (this.tune === JINGLE_BELLS && !looping) this.danceStart = t;
   }
 
   setDance(on: boolean): void {

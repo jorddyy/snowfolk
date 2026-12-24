@@ -4,7 +4,7 @@ export type Graphics = 'auto' | 'fast' | 'pretty';
 
 /** Steps from lightest to richest. `pixels` caps how many pixels the 3D scene is drawn with. */
 export const LEVELS = [
-  { pixels: 480_000, samples: 0, shadow: 1024, flakes: 0.45 },
+  { pixels: 480_000, samples: 2, shadow: 1024, flakes: 0.45 },
   { pixels: 700_000, samples: 2, shadow: 1024, flakes: 0.6 },
   { pixels: 920_000, samples: 2, shadow: 1024, flakes: 0.8 },
   { pixels: 1_300_000, samples: 4, shadow: 2048, flakes: 1 },
@@ -14,14 +14,16 @@ export const LEVELS = [
 
 /**
  * Watches the frame time and picks the richest level the machine can hold.
- * A level that proved too slow is retried once at most, so the picture does not keep changing.
+ * A level that proved too slow is tried again after a calm while, and each time that takes longer,
+ * so the picture recovers from a passing slowdown but does not keep changing.
  */
 export class QualityGovernor {
   level: number;
   private ceiling = LEVELS.length - 1;
   private times: number[] = [];
   private hold = 4;
-  private retries = 1;
+  /** Calm batches (of 45 frames) to wait before giving a slow level another chance. */
+  private patience = 24;
   private calm = 0;
   /** Typical frame time just before the last step down, to check that it helped. */
   private before = 0;
@@ -44,6 +46,12 @@ export class QualityGovernor {
   /** Wrap the drawing of a frame, so its cost on the graphics chip can be measured. */
   measure(draw: () => void): void {
     this.gpu.measure(draw);
+  }
+
+  /** The graphics context was lost and is back. */
+  recover(): void {
+    this.gpu.restart();
+    this.pause(2);
   }
 
   private fixedLevel(): number | null {
@@ -120,9 +128,8 @@ export class QualityGovernor {
     if (typical < 0.0185 && (gpu === null || gpu < typical * 0.72)) {
       this.calm += 1;
       if (this.calm >= 5 && this.level < this.ceiling) this.apply(this.level + 1);
-      else if (this.calm >= 24 && this.retries > 0 && this.level < LEVELS.length - 1 && (gpu === null || gpu < 0.0115)) {
-        // It may have been a passing hiccup: give the next level one more chance.
-        this.retries -= 1;
+      else if (this.calm >= this.patience && this.level < LEVELS.length - 1 && (gpu === null || gpu < 0.0115)) {
+        this.patience = Math.min(this.patience * 4, 1600);
         this.ceiling = this.level + 1;
         this.apply(this.level + 1);
       }
@@ -173,5 +180,10 @@ class GpuTimer {
   }
   reset(): void {
     this.results.length = 0;
+  }
+  restart(): void {
+    this.reset();
+    this.pending = null;
+    this.ext = this.gl.getExtension('EXT_disjoint_timer_query_webgl2');
   }
 }

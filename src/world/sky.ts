@@ -23,8 +23,8 @@ const AURORA = /* glsl */ `
           vec2 cell = mod(floor(gl_FragCoord.xy), 2.0);
           float shift = 0.125 + 0.5 * cell.x + 0.25 * cell.y;
           vec3 sum = vec3(0.0);
-          for (int i = 0; i < 56; i++) {
-            float f = (float(i) + shift) / 56.0;
+          for (int i = 0; i < 42; i++) {
+            float f = (float(i) + shift) / 42.0;
             float t = (1.0 + f * 1.05) / (d.y * 0.92 + 0.13);
             vec2 p = d.xz * t * 1.9;
             float n = curtain(p);
@@ -32,7 +32,7 @@ const AURORA = /* glsl */ `
             col = mix(col, vec3(1.0, 0.2, 0.55), smoothstep(0.75, 1.0, f) * 0.5);
             sum += col * n * exp(-f * 2.3) * smoothstep(0.0, 0.07, f);
           }
-          return sum * 0.085 * smoothstep(0.02, 0.2, d.y);
+          return sum * 0.113 * smoothstep(0.02, 0.2, d.y);
         }
         void main() {
           vec3 d = normalize(vDir);
@@ -173,7 +173,7 @@ export class Sky {
   prepare(renderer: THREE.WebGLRenderer, camera: THREE.Camera, width: number, height: number): void {
     this.uniforms.uViewport.value.set(width, height);
     if (this.uniforms.uAurora.value < 0.01) return;
-    const h = 160;
+    const h = 128;
     const w = Math.round((h * width) / height);
     if (this.auroraRT.width !== w) this.auroraRT.setSize(w, h);
     renderer.setRenderTarget(this.auroraRT);
