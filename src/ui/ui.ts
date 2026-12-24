@@ -24,7 +24,7 @@ export const MARKUP = /* html */ `
   <button class="round" id="sound" title="Sound" aria-label="Sound"></button>
   <button class="round" id="photo" title="Take a photo" aria-label="Take a photo">${icons.camera}</button>
   <button class="round lang"></button>
-  <button class="round" id="menu" title="Help and settings" aria-label="Help and settings">${icons.menu}</button>
+  <button class="round" id="menu" title="Settings" aria-label="Settings">${icons.menu}</button>
 </nav>
 
 <section class="panel sky" id="sky-panel" hidden>
@@ -36,8 +36,36 @@ export const MARKUP = /* html */ `
   <label class="switch"><input type="checkbox" id="aurora" /><span></span>Northern lights at night</label>
 </section>
 
+<div class="controls-corner" data-show="build decorate meet">
+  <button class="btn" id="controls" aria-expanded="false" aria-controls="controls-panel">${icons.mouse}<span>Controls</span></button>
+</div>
+<section class="panel controls" id="controls-panel" aria-label="Controls" hidden>
+  <h3 data-for="build meet">Building</h3>
+  <ul data-for="build meet">
+    <li><span><kbd>Drag</kbd></span><span>on the snow: roll a new ball</span></li>
+    <li><span><kbd>Drag</kbd></span><span>a ball against another and let go: stack them</span></li>
+    <li><span><kbd>Click</kbd></span><span>a ball: put it on top or remove it</span></li>
+    <li><span><kbd>Click</kbd></span><span>a snowman: decorate it</span></li>
+  </ul>
+  <h3 data-for="decorate">Decorating</h3>
+  <ul data-for="decorate">
+    <li><span><kbd>Click</kbd></span><span>an item, then the snowman: put it on</span></li>
+    <li><span><kbd>Drag</kbd></span><span>something you placed: move it</span></li>
+    <li><span><kbd>Right-click</kbd></span><span>something you placed: take it off</span></li>
+    <li><span><kbd>Scroll</kbd></span><span>turn the item in your hand</span></li>
+    <li><span><kbd>Shift</kbd> <kbd>Scroll</kbd></span><span>make it bigger or smaller</span></li>
+  </ul>
+  <h3>View</h3>
+  <ul>
+    <li><span><kbd>Right-drag</kbd></span><span>look around, or up at the sky</span></li>
+    <li><span><kbd>Scroll</kbd></span><span>zoom in and out</span></li>
+    <li><span><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></span><span>move across the field</span></li>
+    <li><span><kbd>Ctrl</kbd> <kbd>Z</kbd></span><span>undo</span></li>
+  </ul>
+</section>
+
 <section class="hint" data-show="build">
-  <p><span id="hint" aria-live="polite"></span><small id="hint-remove">Click a ball to remove it.</small></p>
+  <p><span id="hint" aria-live="polite"></span><small id="hint-remove">You can also click a ball to stack or remove it.</small></p>
   <button class="btn primary" id="to-decorate" hidden>Decorate it</button>
 </section>
 
@@ -80,22 +108,18 @@ export const MARKUP = /* html */ `
 </section>
 
 <div class="tag" id="tag" hidden></div>
-<button class="btn ball-remove" id="ball-remove" hidden>${icons.trash}<span>Remove ball</span></button>
+<div id="drop-spots" aria-hidden="true"></div>
+<div class="ball-menu" id="ball-menu" hidden>
+  <button class="btn primary" id="ball-stack">Put on top</button>
+  <button class="btn" id="ball-remove">${icons.trash}<span>Remove ball</span></button>
+</div>
 <div class="bubble" id="bubble" hidden></div>
 <div class="toast" id="toast" role="status" hidden></div>
 <div class="flash" id="flash"></div>
 
 <dialog id="menu-dialog" aria-labelledby="menu-title">
   <button class="round small dialog-close" data-close aria-label="Close">${icons.close}</button>
-  <h2 id="menu-title">How it works</h2>
-  <dl>
-    <div><dt>Roll</dt><dd>Hold the left button on fresh snow and drag. Untouched snow makes a ball grow fastest.</dd></div>
-    <div><dt>Stack</dt><dd>Drag one ball onto another and let go. The largest goes at the bottom.</dd></div>
-    <div><dt>Decorate</dt><dd>Click a snowman, choose something and click where it belongs. Scroll to turn it, Shift and scroll to resize it.</dd></div>
-    <div><dt>Take off</dt><dd>Click a loose snowball and choose Remove ball. Drag the top ball to lift it off a snowman. Right-click a decoration to take it off.</dd></div>
-    <div><dt>Look around</dt><dd>Drag with the right button (drag up to see the sky), scroll to zoom, and move with W A S D or the arrow keys.</dd></div>
-  </dl>
-  <h2>Graphics</h2>
+  <h2 id="menu-title">Graphics</h2>
   <div class="choices" id="graphics">
     <button data-g="auto">Automatic</button><button data-g="fast">Fastest</button><button data-g="pretty">Prettiest</button>
   </div>
@@ -181,6 +205,8 @@ export class UI implements Hooks {
       game.setMode('build');
     });
     on('#ball-remove', () => game.removePicked());
+    on('#ball-stack', () => game.stackPicked());
+    on('#controls', () => this.toggleControls());
     on('#photo-exit', () => game.leavePhoto());
     on('#shutter', () => this.shoot());
     on('#save-photo', () => this.savePhoto());
@@ -252,6 +278,7 @@ export class UI implements Hooks {
       if (document.querySelector('dialog[open]')) return;
       const k = e.key.toLowerCase();
       if (k === 'm' && game.mode !== 'title') $('#sound').click();
+      if ((k === 'h' || k === '?') && ['build', 'decorate', 'meet'].includes(game.mode)) this.toggleControls();
       if (k === 'p' && game.mode !== 'photo') game.enterPhoto();
       if (k === ' ' && game.mode === 'photo' && !(e.target instanceof HTMLButtonElement)) {
         e.preventDefault();
@@ -296,6 +323,8 @@ export class UI implements Hooks {
       el.inert = !show;
     });
     if (mode !== 'build' && mode !== 'decorate' && mode !== 'meet') this.toggleSky(false);
+    this.root.querySelectorAll<HTMLElement>('[data-for]').forEach((el) => (el.hidden = !el.dataset.for!.split(' ').includes(mode)));
+    if (mode === 'title' || mode === 'waking' || mode === 'photo') this.toggleControls(false);
     if (mode === 'decorate' && this.game) {
       $<HTMLInputElement>('#name').value = this.game.target?.name ?? '';
       this.renderItems();
@@ -335,10 +364,30 @@ export class UI implements Hooks {
     el.style.transform = `translate(${tag.x.toFixed(1)}px, ${tag.y.toFixed(1)}px) translate(-50%, -110%)`;
   }
 
-  onPick(at: { x: number; y: number } | null): void {
-    const el = $('#ball-remove');
+  onPick(at: { x: number; y: number; canStack: boolean } | null): void {
+    const el = $('#ball-menu');
     if (el.hidden !== !at) el.hidden = !at;
-    if (at) el.style.transform = `translate(${at.x.toFixed(1)}px, ${Math.max(64, at.y).toFixed(1)}px) translate(-50%, -100%)`;
+    if (!at) return;
+    $('#ball-stack').hidden = !at.canStack;
+    const half = el.offsetWidth / 2 + 12;
+    const x = Math.min(Math.max(at.x, half), window.innerWidth - half);
+    el.style.transform = `translate(${x.toFixed(1)}px, ${Math.max(70, at.y).toFixed(1)}px) translate(-50%, -100%)`;
+  }
+
+  onDropSpots(spots: { x: number; y: number; on: boolean }[]): void {
+    const box = $('#drop-spots');
+    while (box.children.length > spots.length) box.lastChild!.remove();
+    while (box.children.length < spots.length) box.append(Object.assign(document.createElement('div'), { innerHTML: icons.down }));
+    spots.forEach((p, i) => {
+      const el = box.children[i] as HTMLElement;
+      el.classList.toggle('on', p.on);
+      el.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) translate(-50%, -100%)`;
+    });
+  }
+
+  private toggleControls(open = $('#controls-panel').hidden): void {
+    $('#controls-panel').hidden = !open;
+    $('#controls').setAttribute('aria-expanded', String(open));
   }
 
   private bubbleTimer = 0;
@@ -377,8 +426,8 @@ export class UI implements Hooks {
     const tallest = Math.max(0, ...plain.map((s) => s.balls.length));
     let text: Text = 'Hold the mouse button on the snow and drag to roll a ball.';
     if (tallest >= 3) text = 'That is a fine snowman.';
-    else if (tallest === 2) text = loose ? 'Drag the next ball on top.' : 'Add a head, or start decorating.';
-    else if (loose >= 2) text = 'Drag a smaller ball onto a bigger one and let go.';
+    else if (tallest === 2) text = loose ? 'Drag the next ball against it and let go.' : 'Add a head, or start decorating.';
+    else if (loose >= 2) text = 'Now drag one ball against the other and let go.';
     else if (loose === 1) text = 'Lovely. Roll another one, a bit smaller.';
     $('#hint').textContent = t(text);
     $('#hint-remove').hidden = !loose;

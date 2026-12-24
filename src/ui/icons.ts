@@ -10,6 +10,8 @@ export const icons = {
   menu: svg('<path d="M4 7h16M4 12h16M4 17h16"/>'),
   trash: svg('<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.4L17.5 7M10.2 10.5v5.5M13.8 10.5v5.5"/>'),
   mirror: svg('<path d="M12 3v18M8.5 7.5 3 17h5.5zM15.5 7.5 21 17h-5.5z"/>'),
+  mouse: svg('<rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 3v7M6 10h12"/>'),
+  down: svg('<path d="M12 4v14M5.5 12 12 18.5 18.5 12"/>'),
   close: svg('<path d="M6 6l12 12M18 6 6 18"/>'),
   back: svg('<path d="M14.5 5.5 8 12l6.5 6.5"/>'),
 };

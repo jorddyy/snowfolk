@@ -9,7 +9,7 @@ afterEach(() => setLanguage('en'));
 describe('languages', () => {
   it('has Dutch for every text in the page', () => {
     const page = MARKUP.replace(/<svg.*?<\/svg>/gs, '');
-    const texts = [...page.matchAll(/>([^<]+)</g)].map((m) => m[1]);
+    const texts = [...page.replace(/<kbd>(\w|Ctrl|Shift)<\/kbd>/g, '').matchAll(/>([^<]+)</g)].map((m) => m[1]);
     const attributes = [...page.matchAll(/ (?:title|aria-label|placeholder|alt)="([^"]+)"/g)].map((m) => m[1]);
     const missing = [...texts, ...attributes].map((s) => s.trim().replaceAll('&amp;', '&')).filter((s) => s && s !== 'Snowfolk' && !(s in DUTCH));
     expect(missing).toEqual([]);

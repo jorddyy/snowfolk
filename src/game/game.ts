@@ -31,8 +31,9 @@ export interface Hooks {
   /** An empty text hides the bubble. */
   onBubble(text: string, seconds: number): void;
   onBubbleMove(x: number, y: number): void;
-  /** Where to show the remove button of the clicked ball, if any. */
-  onPick(at: { x: number; y: number } | null): void;
+  /** Where to show the buttons of the clicked ball, if any. */
+  onPick(at: { x: number; y: number; canStack: boolean } | null): void;
+  onDropSpots(spots: { x: number; y: number; on: boolean }[]): void;
   onToast(text: string): void;
 }
 
@@ -43,6 +44,8 @@ interface Held {
   /** Set when hovering over another stack, ready to be put on top. */
   over: Stack | null;
   lastOver: Stack | null;
+  /** A stack the ball is resting against; letting go puts it on top. */
+  beside: Stack | null;
   /** Seconds the pointer has rested just above another stack. */
   dwell: number;
   air: number;
@@ -851,13 +854,24 @@ export class Game {
     this.changed();
   }
 
+  /** Arrows above everything the ball in hand can go on. */
+  private showDropSpots(): void {
+    const h = this.held;
+    if (!h || !(h.rolled > 1 || !h.fresh)) return this.hooks.onDropSpots([]);
+    this.hooks.onDropSpots(
+      this.stacks
+        .filter((s) => s !== h.stack && s !== h.over && this.accepts(s))
+        .map((s) => ({ ...this.toScreen(v1.set(s.x, s.groundY + s.height + 0.1, s.z)), on: s === h.beside })),
+    );
+  }
+
   private showPicked(): void {
     const s = this.picked;
     if (!s || this.held || this.mode !== 'build' || !this.stacks.includes(s)) {
       this.picked = null;
       return this.hooks.onPick(null);
     }
-    this.hooks.onPick(this.toScreen(v1.set(s.x, s.groundY + s.height + 0.12, s.z)));
+    this.hooks.onPick({ ...this.toScreen(v1.set(s.x, s.groundY + s.height + 0.12, s.z)), canStack: !!this.neighbour(s) });
   }
 
   /** Right-click or Delete: take off a decoration, or crumble a loose snowball. */
@@ -968,7 +982,7 @@ export class Game {
     const offset = new THREE.Vector3(s.x, 0, s.z).sub(this.groundTarget(s.groundY + s.base.radius, v1));
     offset.y = 0;
     if (offset.length() > s.base.radius * 1.5) offset.setLength(s.base.radius * 1.5);
-    this.held = { stack: s, ball: s.base, offset, over: null, lastOver: null, dwell: 0, air: 0, rolled: 0, fresh, snapshot, blocked: null };
+    this.held = { stack: s, ball: s.base, offset, over: null, lastOver: null, beside: null, dwell: 0, air: 0, rolled: 0, fresh, snapshot, blocked: null };
   }
 
   /** Takes the top ball off a snowman and into the hand. */
@@ -1128,6 +1142,7 @@ export class Game {
       this.followHeld(dt);
     }
     this.sound.rolling(speed, h.ball.radius, dt);
+    h.beside = !h.over && !h.blocked && this.press?.moved && (h.rolled > 1 || !h.fresh) ? (this.neighbour(s, 0.4) ?? this.looksBeside(h)) : null;
 
     // Blend between rolling on the ground and floating above the snowman.
     const goal = h.lastOver;
@@ -1146,7 +1161,7 @@ export class Game {
     v1.copy(s.root.position);
     v1.y += s.restHeight(h.ball.radius) + h.ball.radius * 1.15;
     const at = this.toScreen(v1);
-    const text = h.blocked ?? t(h.over ? (over?.verdict !== 'too-big' ? 'Let go to stack' : h.over.isSnowman ? 'Let go: it gets trimmed to fit' : 'Let go: the big one goes underneath') : h.rolled < 0.25 && h.fresh ? 'Keep rolling' : sizeName(h.ball.radius));
+    const text = h.blocked ?? t(h.over || h.beside ? 'Let go to stack' : h.rolled < 0.25 && h.fresh ? 'Keep rolling' : sizeName(h.ball.radius));
     this.hooks.onTag({ ...at, text, warn: !!h.blocked });
     this.shadowsDirty = true;
   }
@@ -1181,31 +1196,12 @@ export class Game {
     // Let go quickly above a ball: that was meant to go on top as well.
     const last = !h.over && this.press === null && (h.rolled > 0.3 || !h.fresh) && this.pointerMoved ? this.findOver(h, true) : null;
     if (last && last.verdict !== 'too-tall' && last.verdict !== 'decorated') h.over = last.stack;
+    if (this.pointerMoved) h.over ??= h.beside;
     this.held = null;
     this.hooks.onTag(null);
     const s = h.stack;
     if (h.over) {
-      const target = h.over;
-      s.balls.pop();
-      this.dropStack(s);
-      s.root.removeFromParent();
-      this.lives.get(target)?.reset();
-      const tooBig = canStack(target.top.radius, h.ball.radius, target.balls.length) === 'too-big';
-      if (tooBig && !target.isSnowman) {
-        // The larger ball belongs underneath, so they trade places.
-        const small = target.removeTop();
-        this.resolve(v1.set(target.x, 0, target.z), h.ball.radius, target);
-        target.place(v1.x, v1.z);
-        target.add(h.ball);
-        target.add(small);
-        this.stampBase(target);
-      } else {
-        if (tooBig) h.ball.setRadius(target.top.radius);
-        target.add(h.ball);
-      }
-      this.sound.thump(h.ball.radius);
-      this.puff(target.x, target.groundY + target.centreY(target.balls.length - 1) - h.ball.radius * 0.8, target.z, h.ball.radius * 0.8, 34, 1.3);
-      this.wobble.set(target, 0);
+      this.combine(s, h.over);
       this.remember(h.snapshot);
     } else if (h.fresh && h.rolled < 0.3) {
       this.puff(s.x, s.groundY + 0.1, s.z, 0.15, 10, 0.8);
@@ -1218,7 +1214,117 @@ export class Game {
       s.place(s.x, s.z);
       s.layout();
       if (h.rolled > 0.05 || h.air > 0) this.remember(h.snapshot);
+      const dressed = this.stacks.some((o) => o !== s && o.top.decos.length > 0 && (h.blocked || Math.hypot(o.x - s.x, o.z - s.z) - o.base.radius - s.base.radius < 0.4));
+      if (this.pointerMoved && dressed) this.hooks.onToast(t('This snowman is already dressed. Stack your ball with another loose ball.'));
     }
+    this.changed();
+  }
+
+  /** Puts a loose ball on another stack, whatever their sizes, with a little hop. */
+  private combine(loose: Stack, target: Stack): void {
+    const from = new Map<Ball, THREE.Vector3>();
+    for (const b of [loose.base, target.base]) from.set(b, b.pivot.getWorldPosition(new THREE.Vector3()));
+    const ball = loose.balls.pop()!;
+    this.dropStack(loose);
+    loose.root.removeFromParent();
+    this.lives.get(target)?.reset();
+    const tooBig = canStack(target.top.radius, ball.radius, target.balls.length) === 'too-big';
+    const moving = [ball];
+    if (tooBig && !target.isSnowman) {
+      // The larger ball belongs underneath, so they trade places.
+      const small = target.removeTop();
+      this.resolve(v1.set(target.x, 0, target.z), ball.radius, target);
+      target.place(v1.x, v1.z);
+      target.add(ball);
+      target.add(small);
+      this.stampBase(target);
+      moving.push(small);
+    } else {
+      if (tooBig) ball.setRadius(target.top.radius);
+      target.add(ball);
+    }
+    for (const b of moving) this.hops.set(b, { stack: target, from: from.get(b)!, t: 0 });
+    this.updateHops(0);
+    this.sound.lift();
+  }
+
+  private hops = new Map<Ball, { stack: Stack; from: THREE.Vector3; t: number }>();
+  private updateHops(dt: number): void {
+    for (const [ball, hop] of this.hops) {
+      const { stack } = hop;
+      const i = stack.balls.indexOf(ball);
+      if (i < 0 || !this.stacks.includes(stack)) {
+        this.hops.delete(ball);
+        continue;
+      }
+      hop.t = Math.min(1, hop.t + dt / 0.38);
+      const rest = i ? jointDistance(stack.balls[i - 1].radius, ball.radius) : stack.restHeight(ball.radius);
+      const k = smoothstep(0, 1, hop.t);
+      ball.pivot.position.copy(ball.pivot.parent!.worldToLocal(v1.copy(hop.from))).multiplyScalar(1 - k);
+      ball.pivot.position.y += rest * k + (i ? Math.sin(k * Math.PI) * 0.45 : 0);
+      this.shadowsDirty = true;
+      if (hop.t < 1) continue;
+      ball.pivot.position.set(0, rest, 0);
+      this.hops.delete(ball);
+      if (i !== stack.balls.length - 1) continue;
+      this.sound.thump(ball.radius);
+      this.puff(stack.x, stack.groundY + stack.centreY(i) - ball.radius * 0.8, stack.z, ball.radius * 0.8, 34, 1.3);
+      this.wobble.set(stack, 0);
+    }
+  }
+
+  private accepts(target: Stack): boolean {
+    return !target.top.decos.length && target.balls.length < MAX_BALLS;
+  }
+
+  /** The nearest stack a loose ball could go on, within `reach` metres between their surfaces. */
+  private neighbour(loose: Stack, reach = Infinity): Stack | null {
+    let best: Stack | null = null;
+    let bestGap = reach;
+    for (const s of this.stacks) {
+      if (s === loose || !this.accepts(s)) continue;
+      const gap = Math.hypot(s.x - loose.x, s.z - loose.z) - s.base.radius - loose.base.radius;
+      if (gap < bestGap) {
+        bestGap = gap;
+        best = s;
+      }
+    }
+    return best;
+  }
+
+  /** Balls that touch in the picture, even if one is a few steps in front of the other. */
+  private looksBeside(h: Held): Stack | null {
+    const loose = h.stack;
+    const disc = (s: Stack, i: number) => {
+      const c = this.toScreen(v1.set(s.x, s.groundY + s.centreY(i), s.z));
+      const edge = this.toScreen(v1.setY(v1.y + s.balls[i].radius));
+      return { ...c, r: Math.abs(c.y - edge.y) };
+    };
+    const mine = disc(loose, 0);
+    let best: Stack | null = null;
+    let bestGap = Infinity;
+    for (const s of this.stacks) {
+      if (s === loose || !this.accepts(s) || Math.hypot(s.x - loose.x, s.z - loose.z) - s.base.radius - loose.base.radius > 3.2) continue;
+      s.balls.forEach((_, i) => {
+        const d = disc(s, i);
+        const gap = Math.hypot(d.x - mine.x, d.y - mine.y) - d.r - mine.r;
+        if (gap < Math.min(d.r, mine.r) * (s === h.beside ? 0.95 : 0.7) && gap < bestGap) {
+          bestGap = gap;
+          best = s;
+        }
+      });
+    }
+    return best;
+  }
+
+  /** The button next to a clicked snowball: no dragging needed. */
+  stackPicked(): void {
+    const s = this.picked;
+    this.picked = null;
+    const target = s && this.mode === 'build' && this.stacks.includes(s) ? this.neighbour(s) : null;
+    if (!s || !target) return;
+    this.remember();
+    this.combine(s, target);
     this.changed();
   }
 
@@ -1401,15 +1507,17 @@ export class Game {
     this.raycaster.setFromCamera(this.pointer, this.rig.camera);
     this.updateHeld(dt);
     this.updateLives(dt);
+    this.updateHops(dt);
     this.updateWobble(dt);
     this.updateGhost();
     this.updateHover();
     this.showPicked();
+    this.showDropSpots();
 
     for (const s of this.stacks) {
       for (const b of s.balls) {
         const u = b.material.userData.uHover;
-        const on = b === this.hoverBall || (this.mode === 'build' && !!this.hoverBall && s.isSnowman && s.balls.includes(this.hoverBall));
+        const on = b === this.hoverBall || (this.mode === 'build' && !!this.hoverBall && s.isSnowman && s.balls.includes(this.hoverBall)) || (!!this.held && (s === this.held.beside || s === this.held.over));
         u.value = damp(u.value, on ? 1 : 0, 12, dt);
         for (const d of b.decos) this.popDeco(d, dt);
       }
