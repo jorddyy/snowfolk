@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CameraRig } from '../core/camera';
-import { clamp, damp, lerp, smoothstep } from '../core/math';
+import { angleDelta, clamp, damp, lerp, smoothstep } from '../core/math';
 import { Post } from '../core/post';
 import { LEVELS, QualityGovernor } from '../core/quality';
 import { DANCE_BEAT, Sound } from '../audio/audio';
@@ -16,7 +16,7 @@ import { demoContext, itemById, type ItemDef } from './items';
 import { Life, type WakeEvent } from './life';
 import { t } from '../i18n';
 import { randomLine, randomName } from './names';
-import { homeBall, mirrored, onPositiveSide, placeOnBall, rollOf, type Tool } from './placing';
+import { adjusted, clampSize, homeBall, mirrored, onPositiveSide, placeOnBall, rollOf, sizeOf, type Tool } from './placing';
 import { canStack, type StackVerdict, growth, jointDistance, MAX_BALLS, MIN_RADIUS, sizeName, topSpeed } from './rules';
 import { Ball, Deco, Stack, type DecoData } from './stack';
 import { welcomeField } from './welcome';
@@ -61,17 +61,41 @@ interface Friend {
   deco: Deco;
   seed: number;
 }
+interface DecoHit {
+  deco: Deco;
+  stack: Stack | null;
+  friend: Friend | null;
+  distance: number;
+}
 interface Press {
   x: number;
   y: number;
   moved: boolean;
-  kind: 'orbit' | 'roll' | 'snowman' | 'carry' | 'tray' | 'none';
+  /**
+   * With a finger, nothing happens until it moves or lifts, because a second finger may follow:
+   * `snow`, `ball` and `deco` are touches that can still become a tap, a drag or a pinch.
+   */
+  kind: 'orbit' | 'roll' | 'snowman' | 'carry' | 'tray' | 'none' | 'snow' | 'ball' | 'deco' | 'place' | 'pinch';
+  /** The mouse or finger this belongs to. */
+  id?: number;
   button?: number;
   stack?: Stack;
   onTop?: boolean;
   restore?: string;
   /** The item was already in hand, so a plain click puts it back. */
   again?: boolean;
+  /** Where on the snow the finger came down. */
+  spot?: { x: number; z: number };
+  hit?: DecoHit;
+}
+/** Two fingers on the field: their distance, angle and middle. */
+interface Pinch {
+  gap: number;
+  angle: number;
+  x: number;
+  y: number;
+  /** Twisting only counts once it is clearly meant. */
+  twist: number;
 }
 interface Ghost {
   key: string;
@@ -80,6 +104,12 @@ interface Ghost {
   plan: { stack: Stack; ball: number; data: DecoData }[] | { ground: GroundItem } | null;
 }
 
+/** How far a finger may wander and still count as a tap. */
+const TAP_SLACK = 10;
+/** Pixels an item floats above the finger that drags it, so you can see where it goes. */
+const FINGER_LIFT = 46;
+/** Smallest radius in pixels that a finger can hit comfortably. */
+const FINGER_REACH = 24;
 const UNDO_LIMIT = 60;
 const calmMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const v1 = new THREE.Vector3();
@@ -139,6 +169,13 @@ export class Game {
   private hoverBall: Ball | null = null;
   private hoverDeco: Deco | null = null;
   private keys = new Set<string>();
+  /** Whether the last input came from a finger or pen, which cannot hover, scroll or right-click. */
+  private touch = false;
+  private fingers = new Map<number, { x: number; y: number }>();
+  private pinch: Pinch | null = null;
+  /** What was just placed or tapped on a touch screen, so buttons can turn, resize or remove it. */
+  private chosen: { decos: Deco[]; remembered: boolean } | null = null;
+  private placed: Deco[] = [];
   private lampPool: THREE.PointLight[] = [];
   private lanterns: THREE.Object3D[] = [];
   private magicGlow = 0;
@@ -192,16 +229,12 @@ export class Game {
     const saved = loadField();
     this.restore(saved ?? welcomeField());
 
-    // The snowman nearest to the front stands beside the title, whoever that is.
-    const host = this.stacks.filter((s) => s.isSnowman).sort((a, b) => b.z - a.z)[0];
-    const tall = Math.max(1, (host?.height ?? 0) / 3.2);
-    this.rig.target.set((host?.x ?? 2.5) - 2.3 * tall, 1.75 * tall, (host?.z ?? -5.2) - 0.4);
+    this.resize();
+    this.frameTitle();
     this.rig.yaw = -0.1;
     this.rig.pitch = 0.07;
-    this.rig.distance = 9.5 * tall;
     this.rig.speed = 1.6;
     this.rig.snap();
-    this.resize();
     this.listen();
     // Prepare every material now, including hidden ones, so nothing stutters the first time it shows.
     // The spare ball also keeps the snowball shader loaded when the field is empty.
@@ -209,6 +242,16 @@ export class Game {
     spare.pivot.visible = false;
     this.scene.add(spare.pivot);
     this.post.compile(this.scene, this.rig.camera);
+  }
+
+  /** The snowman nearest to the front stands beside the title, or below it on an upright screen. */
+  private frameTitle(): void {
+    const host = this.stacks.filter((s) => s.isSnowman).sort((a, b) => b.z - a.z)[0];
+    const tall = Math.max(1, (host?.height ?? 0) / 3.2);
+    const upright = this.size.h > this.size.w;
+    this.rig.target.set((host?.x ?? 2.5) - (upright ? 0 : 2.3 * tall), 1.75 * tall, (host?.z ?? -5.2) - 0.4);
+    this.rig.distance = 9.5 * tall;
+    this.rig.shift = upright ? -0.16 : 0;
   }
 
   // ───────────────────────── Field state
@@ -230,6 +273,7 @@ export class Game {
     this.lastSeen.clear();
     this.hoverBall = null;
     this.hoverDeco = null;
+    this.chosen = null;
     for (const d of data.stacks) this.addStack(Stack.fromData(d));
     for (const g of data.ground) this.addFriend(g);
     if (this.dancing) for (const life of this.lives.values()) life.setDancing(true);
@@ -254,7 +298,7 @@ export class Game {
     if (this.bubbleStack === s) this.hushBubble();
   }
 
-  private addFriend(data: GroundItem): void {
+  private addFriend(data: GroundItem): Deco {
     const def = itemById.get(data.item)!;
     const y = terrainHeight(data.x, data.z) - 0.02;
     const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), data.yaw);
@@ -262,6 +306,7 @@ export class Game {
     this.scene.add(deco.outer);
     this.friends.push({ data, deco, seed: Math.random() * 100 });
     this.trail.stamp(data.x, data.z, 0.24 * data.s, 0.04);
+    return deco;
   }
 
   private stampBase(s: Stack): void {
@@ -387,6 +432,11 @@ export class Game {
     // Seen from low down, so the sky stands behind it.
     this.rig.pitch = tray ? 0.075 : 0.05;
     this.rig.shift = tray ? 0.1 : 0.02;
+    if (tray && this.size.h < 480) {
+      // A phone on its side: the tray covers a third of the picture.
+      this.rig.distance *= 1.3;
+      this.rig.shift = 0.16;
+    }
   }
 
   decorate(s: Stack): void {
@@ -498,10 +548,15 @@ export class Game {
 
   // ───────────────────────── Tools
 
-  setTool(def: ItemDef | null, color?: string, fromTray = false, again = false): void {
+  /** `from` is the mouse or finger that is dragging the item out of the tray. */
+  setTool(def: ItemDef | null, color?: string, from: { id: number; x: number; y: number; touch: boolean } | null = null, again = false): void {
     this.clearGhost();
+    this.chosen = null;
     this.tool = def ? { def, color: color ?? def.colors?.[0] ?? '#ffffff', roll: 0, size: 1 } : null;
-    if (def && fromTray) this.press = { ...this.pointerPx, moved: false, kind: 'tray', again };
+    if (def && from) {
+      this.touch = from.touch;
+      this.press = { x: from.x, y: from.y, id: from.id, moved: false, kind: 'tray', again };
+    }
     this.hooks.onState();
   }
   setToolColor(color: string): void {
@@ -518,7 +573,7 @@ export class Game {
   private updateGhost(): void {
     const tool = this.tool;
     const target = this.target;
-    if (!tool || !target || this.mode !== 'decorate' || !this.pointerInside || this.press?.kind === 'orbit') {
+    if (!tool || !target || this.mode !== 'decorate' || !this.pointerInside || this.press?.kind === 'orbit' || this.press?.kind === 'pinch') {
       if (this.ghost.decos.length) this.clearGhost();
       return;
     }
@@ -612,8 +667,9 @@ export class Game {
     const plan = this.ghost.plan;
     if (!plan) return false;
     if (remember) this.remember();
+    this.placed = [];
     if ('ground' in plan) {
-      this.addFriend(plan.ground);
+      this.placed.push(this.addFriend(plan.ground));
       this.puff(plan.ground.x, terrainHeight(plan.ground.x, plan.ground.z), plan.ground.z, 0.2, 12, 0.9);
     } else {
       for (const p of plan) {
@@ -623,6 +679,7 @@ export class Game {
           for (const d of [...p.stack.balls[p.ball].decos]) if (d.def.placement === place && (place === 'neck' || d.def.id === p.data.item || !stacksWith(d.def.id, p.data.item))) p.stack.undecorate(d);
         }
         const deco = p.stack.decorate(p.ball, p.data);
+        this.placed.push(deco);
         deco.hover = 1.6;
         deco.outer.updateWorldMatrix(true, false);
         deco.outer.getWorldPosition(v1);
@@ -634,6 +691,65 @@ export class Game {
     this.refreshLanterns();
     this.changed();
     return true;
+  }
+
+  // ───────────────────────── Adjusting without a scroll wheel or right button
+
+  private choose(decos: Deco[]): void {
+    this.chosen = decos.length ? { decos, remembered: false } : null;
+    for (const d of decos) d.hover = Math.max(d.hover, 1.6);
+    this.hooks.onState();
+  }
+
+  /** Which buttons make sense for the chosen decoration, or null when nothing is chosen. */
+  get adjustable(): { resize: boolean } | null {
+    const deco = this.mode === 'decorate' ? this.chosen?.decos[0] : undefined;
+    return deco ? { resize: deco.def.placement !== 'neck' && deco.def.placement !== 'wrap' } : null;
+  }
+
+  adjustChosen(turn: number, grow: number): void {
+    const c = this.chosen;
+    const target = this.target;
+    if (!c || !target || this.press) return;
+    // However often you press, one undo brings back how it was.
+    if (!c.remembered) this.remember();
+    // A mirrored pair turns in opposite directions; the one you touched follows the button.
+    const side = c.decos[0].data.flip ? -turn : turn;
+    let last: Tool | null = null;
+    const decos = c.decos.map((deco) => {
+      const friend = this.friends.find((f) => f.deco === deco);
+      if (friend) {
+        const { def } = deco;
+        const size = clampSize(groundSize(def, friend.data.s) * grow);
+        this.removeDeco({ deco, stack: null, friend });
+        return this.addFriend({ ...friend.data, yaw: friend.data.yaw + turn, s: size / groundSize(def, 1) });
+      }
+      const ball = target.balls.findIndex((b) => b.decos.includes(deco));
+      const data = adjusted(target, ball, deco.data, side, grow);
+      target.undecorate(deco);
+      const next = target.decorate(ball, data);
+      last = { def: next.def, color: data.color, roll: rollOf(target, ball, data), size: sizeOf(target, ball, data) };
+      return next;
+    });
+    this.chosen = { decos, remembered: true };
+    // The next one from the same tray item gets the same turn and size.
+    if (last && this.tool?.def === (last as Tool).def) Object.assign(this.tool, { roll: (last as Tool).roll, size: (last as Tool).size });
+    this.hoverDeco = null;
+    this.refreshLanterns();
+    this.changed();
+  }
+
+  removeChosen(): void {
+    const c = this.chosen;
+    if (!c || this.press) return;
+    this.remember();
+    for (const deco of c.decos) {
+      const friend = this.friends.find((f) => f.deco === deco) ?? null;
+      this.removeDeco({ deco, stack: friend ? null : this.target, friend });
+    }
+    this.chosen = null;
+    this.sound.remove();
+    this.changed();
   }
 
   private refreshLanterns(): void {
@@ -654,16 +770,30 @@ export class Game {
     c.addEventListener('pointerdown', (e) => this.onDown(e));
     window.addEventListener('pointermove', (e) => this.onMove(e));
     window.addEventListener('pointerup', (e) => this.onUp(e));
-    window.addEventListener('pointercancel', () => this.cancelPress());
+    window.addEventListener('pointercancel', (e) => {
+      this.fingers.delete(e.pointerId);
+      if (this.press && (this.press.kind === 'pinch' || this.press.id === e.pointerId)) this.cancelPress();
+    });
     window.addEventListener('blur', () => {
       this.keys.clear();
+      this.fingers.clear();
       this.cancelPress();
     });
     c.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
     window.addEventListener('keydown', (e) => this.onKey(e));
     window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
     window.addEventListener('resize', () => this.resize());
+    // Turning a phone can report the new size late.
+    new ResizeObserver(() => {
+      if (c.clientWidth !== this.size.w || c.clientHeight !== this.size.h) this.resize();
+    }).observe(c);
     window.addEventListener('pagehide', () => this.saveNow());
+    // An app that is swiped away on a phone gets no other warning than this.
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) return;
+      this.cancelPress();
+      this.saveNow();
+    });
   }
 
   /** The browser took the graphics chip away and gave it back: redraw what only lived there. */
@@ -677,8 +807,17 @@ export class Game {
   private aim(e: PointerEvent | WheelEvent): void {
     this.pointerPx = { x: e.clientX, y: e.clientY };
     this.pointerInside = e.target === this.canvas;
-    this.pointer.set((e.clientX / this.size.w) * 2 - 1, 1 - (e.clientY / this.size.h) * 2);
+    const p = this.press;
+    // Grows with the distance dragged, so a tap lands exactly where you touch.
+    const lifts = this.touch && p && (p.kind === 'tray' || p.kind === 'carry' || p.kind === 'place');
+    const lift = lifts ? clamp(Math.hypot(e.clientX - p.x, e.clientY - p.y) - TAP_SLACK, 0, FINGER_LIFT) : 0;
+    this.pointer.set((e.clientX / this.size.w) * 2 - 1, 1 - ((e.clientY - lift) / this.size.h) * 2);
     this.raycaster.setFromCamera(this.pointer, this.rig.camera);
+  }
+
+  /** The size in the field of `px` screen pixels at a distance from the camera. */
+  private worldSize(px: number, distance: number): number {
+    return (px * 2 * distance * Math.tan((this.rig.camera.fov * Math.PI) / 360)) / this.size.h;
   }
 
   /** The nearest ball under the pointer, ignoring the one in hand. */
@@ -690,6 +829,7 @@ export class Game {
         b.pivot.getWorldPosition(pickSphere.center);
         // Slightly larger than 1 so clicking protruding snow bumps never falls through to the ground.
         pickSphere.radius = b.radius * 1.07;
+        if (this.touch) pickSphere.radius = Math.max(pickSphere.radius, this.worldSize(FINGER_REACH, pickSphere.center.distanceTo(this.raycaster.ray.origin)));
         const hit = this.raycaster.ray.intersectSphere(pickSphere, v1);
         if (!hit) return;
         const distance = hit.distanceTo(this.raycaster.ray.origin);
@@ -699,7 +839,7 @@ export class Game {
     return best;
   }
 
-  private pickDeco(): { deco: Deco; stack: Stack | null; friend: Friend | null; distance: number } | null {
+  private pickDeco(): DecoHit | null {
     const objects: THREE.Object3D[] = this.friends.map((f) => f.deco.outer);
     this.target?.balls.forEach((b) => b.decos.forEach((d) => objects.push(d.outer)));
     const balls = this.target?.balls.map((b) => b.mesh) ?? [];
@@ -716,12 +856,13 @@ export class Game {
       if (this.target) {
         const ball = this.target.balls.find((b) => b.mesh === hit.object);
         if (ball) {
+          const reach = Math.max(0.14, this.touch ? this.worldSize(FINGER_REACH, hit.distance) : 0);
           let best: { deco: Deco; dist: number } | null = null;
           for (const d of ball.decos) {
             if (d.def.placement !== 'surface') continue;
             d.outer.getWorldPosition(v1);
             const dist = v1.distanceTo(hit.point);
-            if (dist < 0.14 && (!best || dist < best.dist)) best = { deco: d, dist };
+            if (dist < reach && (!best || dist < best.dist)) best = { deco: d, dist };
           }
           if (best) return { deco: best.deco, stack: this.target, friend: null, distance: hit.distance };
         }
@@ -731,10 +872,20 @@ export class Game {
   }
 
   private onDown(e: PointerEvent): void {
+    this.touch = e.pointerType !== 'mouse';
+    if (this.touch) {
+      // Fingers belong to what they touch first; let go of that, so we can see what they end above.
+      if (this.canvas.hasPointerCapture(e.pointerId)) this.canvas.releasePointerCapture(e.pointerId);
+      if (e.isPrimary) this.fingers.clear();
+      this.fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (this.fingers.size === 2) this.startPinch();
+      if (this.fingers.size > 1) return;
+    }
     if (this.press) return;
     this.aim(e);
+    const dismissed = !!this.picked;
     this.picked = null;
-    const at = { x: e.clientX, y: e.clientY, moved: false };
+    const at = { x: e.clientX, y: e.clientY, id: e.pointerId, moved: false };
     (document.activeElement as HTMLElement | null)?.blur?.();
     if (e.button !== 0 || (e.shiftKey && !this.tool)) {
       this.press = { ...at, kind: 'orbit', button: e.button };
@@ -747,18 +898,15 @@ export class Game {
         return;
       }
       if (pick) {
-        this.hold(pick.stack, false);
-        this.press = { ...at, kind: 'roll' };
+        if (!this.touch) this.hold(pick.stack, false);
+        this.press = { ...at, kind: this.touch ? 'ball' : 'roll', stack: pick.stack };
         return;
       }
       const p = raycastTerrain(this.raycaster.ray, v1, 60);
       if (p && Math.hypot(p.x, p.z) < FIELD_RADIUS - MIN_RADIUS && !this.blocked(p.x, p.z, MIN_RADIUS)) {
-        const snapshot = JSON.stringify(this.serialize());
-        const s = new Stack(p.x, p.z);
-        s.add(new Ball(MIN_RADIUS));
-        this.addStack(s);
-        this.hold(s, true, snapshot);
-        this.press = { ...at, kind: 'roll' };
+        const spot = { x: p.x, z: p.z };
+        if (!this.touch) this.startBall(spot);
+        this.press = { ...at, kind: this.touch ? 'snow' : 'roll', spot, again: dismissed };
         return;
       }
       this.press = { ...at, kind: 'orbit' };
@@ -767,22 +915,14 @@ export class Game {
     if (this.mode === 'decorate') {
       if (this.tool) {
         this.updateGhost();
-        this.press = { ...at, kind: this.ghost.plan ? 'none' : 'orbit' };
-        if (this.press.kind === 'none') this.placeTool();
+        const kind = !this.ghost.plan ? 'orbit' : this.touch ? 'place' : 'none';
+        this.press = { ...at, kind };
+        if (kind === 'none') this.placeTool();
         return;
       }
       const hit = this.pickDeco();
       if (hit) {
-        const restore = JSON.stringify(this.serialize());
-        const { item, color, s } = hit.deco.data;
-        const def = itemById.get(item)!;
-        const size = hit.friend ? groundSize(def, s) : this.sizeOf(hit.deco, s);
-        const ball = hit.stack?.balls.findIndex((b) => b.decos.includes(hit.deco)) ?? -1;
-        const roll = hit.friend ? hit.friend.data.yaw - this.towardsCamera(hit.friend.data) : rollOf(hit.stack!, ball, hit.deco.data);
-        this.removeDeco(hit);
-        this.setTool(def, color);
-        Object.assign(this.tool!, { size, roll, single: true });
-        this.press = { ...at, kind: 'carry', restore };
+        this.press = this.touch ? { ...at, kind: 'deco', hit } : { ...at, kind: 'carry', restore: this.pickUp(hit) };
         return;
       }
     }
@@ -794,12 +934,71 @@ export class Game {
     this.press = { ...at, kind: 'orbit' };
   }
 
-  private sizeOf(deco: Deco, s: number): number {
-    const ball = this.target?.balls.find((b) => b.decos.includes(deco));
-    if (!ball) return 1;
-    const p = deco.def.placement;
-    if (p === 'surface') return s / ((0.3 + 0.5 * ball.radius) / 0.55) / (deco.def.role === 'friend' ? 1.15 : 1);
-    return p === 'centre' || p === 'hat' ? s / ball.radius : 1;
+  /** Makes a new little ball on the snow and takes it in hand. */
+  private startBall(spot: { x: number; z: number }): void {
+    const snapshot = JSON.stringify(this.serialize());
+    const s = new Stack(spot.x, spot.z);
+    s.add(new Ball(MIN_RADIUS));
+    this.addStack(s);
+    this.hold(s, true, snapshot);
+  }
+
+  /** Takes a decoration in hand to move it. Returns the field as it was. */
+  private pickUp(hit: DecoHit): string {
+    const restore = JSON.stringify(this.serialize());
+    const { item, color, s } = hit.deco.data;
+    const def = itemById.get(item)!;
+    const ball = hit.stack?.balls.findIndex((b) => b.decos.includes(hit.deco)) ?? -1;
+    const size = hit.friend ? groundSize(def, s) : sizeOf(hit.stack!, ball, hit.deco.data);
+    const roll = hit.friend ? hit.friend.data.yaw - this.towardsCamera(hit.friend.data) : rollOf(hit.stack!, ball, hit.deco.data);
+    this.removeDeco(hit);
+    this.setTool(def, color);
+    Object.assign(this.tool!, { size, roll, single: true });
+    return restore;
+  }
+
+  // Two fingers: move over the field, zoom and turn, like on a map.
+
+  private readFingers(): Omit<Pinch, 'twist'> {
+    const [a, b] = [...this.fingers.values()];
+    return { gap: Math.max(20, Math.hypot(b.x - a.x, b.y - a.y)), angle: Math.atan2(b.y - a.y, b.x - a.x), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  }
+
+  private startPinch(): void {
+    if (this.mode === 'title' || this.mode === 'waking') return;
+    const p = this.press;
+    const h = this.held;
+    const barelyRolled = !!h?.fresh && h.rolled < 0.5;
+    // A hand that is really busy with something is not disturbed by a second finger.
+    if (p && p.moved && p.kind !== 'orbit' && p.kind !== 'place' && !barelyRolled) return;
+    if (p?.kind === 'tray') return;
+    if (h) {
+      this.held = null;
+      this.hooks.onTag(null);
+      this.dropStack(h.stack);
+      h.stack.dispose();
+      this.shadowsDirty = true;
+    }
+    this.picked = null;
+    this.press = { x: 0, y: 0, moved: true, kind: 'pinch' };
+    this.pinch = { ...this.readFingers(), twist: 0 };
+  }
+
+  private movePinch(): void {
+    const last = this.pinch;
+    if (!last || this.fingers.size < 2) return;
+    const now = this.readFingers();
+    const dx = now.x - last.x;
+    const dy = now.y - last.y;
+    const turn = angleDelta(last.angle, now.angle);
+    const twist = last.twist + turn;
+    this.rig.zoom(last.gap / now.gap);
+    if (Math.abs(twist) > 0.16) this.rig.orbit(turn, 0);
+    if (this.mode === 'build' || this.mode === 'photo') {
+      const k = this.worldSize(1, this.rig.viewDistance);
+      this.rig.pan(-dx * k, dy * k * 2);
+    } else this.rig.orbit(-dx * 0.0052, dy * 0.0042);
+    this.pinch = { ...now, twist };
   }
 
   private removeDeco(hit: { deco: Deco; stack: Stack | null; friend: Friend | null }): void {
@@ -815,14 +1014,33 @@ export class Game {
   }
 
   private onMove(e: PointerEvent): void {
+    if (e.pointerType !== 'mouse') {
+      const finger = this.fingers.get(e.pointerId);
+      if (finger) Object.assign(finger, { x: e.clientX, y: e.clientY });
+      if (this.press?.kind === 'pinch') return this.movePinch();
+      if (this.press?.id !== e.pointerId) return;
+    } else {
+      if (this.press && this.press.id !== e.pointerId) return;
+      this.touch = false;
+    }
     const dx = e.clientX - this.pointerPx.x;
     const dy = e.clientY - this.pointerPx.y;
     this.aim(e);
     const p = this.press;
     if (!p) return;
-    const moveThreshold = p.button === 2 ? 12 : 6;
+    const moveThreshold = p.button === 2 ? 12 : this.touch ? TAP_SLACK : 6;
     if (!p.moved && Math.hypot(e.clientX - p.x, e.clientY - p.y) > moveThreshold) {
       p.moved = true;
+      if (p.kind === 'snow') {
+        this.startBall(p.spot!);
+        p.kind = 'roll';
+      } else if (p.kind === 'ball') {
+        this.hold(p.stack!, false);
+        p.kind = 'roll';
+      } else if (p.kind === 'deco') {
+        p.restore = this.pickUp(p.hit!);
+        p.kind = 'carry';
+      }
       if (p.kind === 'snowman' && p.stack) {
         if (p.onTop && !p.stack.decorated) {
           this.liftOff(p.stack);
@@ -837,11 +1055,24 @@ export class Game {
   }
 
   private onUp(e: PointerEvent): void {
+    this.sound.wake();
+    this.fingers.delete(e.pointerId);
     const p = this.press;
-    if (!p) return;
+    if (p?.kind === 'pinch') {
+      if (this.fingers.size < 2) this.press = this.pinch = null;
+      this.pointerInside = false;
+      return;
+    }
+    if (!p || p.id !== e.pointerId) return;
     this.aim(e);
     this.press = null;
     this.pointerMoved = p.moved;
+    this.finish(p, e);
+    // A finger that has left points at nothing.
+    if (this.touch) this.pointerInside = false;
+  }
+
+  private finish(p: Press, e: PointerEvent): void {
     if (p.kind === 'roll') {
       const loose = this.held && !this.held.fresh && !p.moved ? this.held.stack : null;
       this.release();
@@ -853,7 +1084,10 @@ export class Game {
     } else if (p.kind === 'tray') {
       // Dragged straight from the tray onto the snowman
       if (p.moved && this.pointerInside) {
-        if (this.placeTool()) this.setTool(null);
+        if (this.placeTool()) {
+          this.setTool(null);
+          if (this.touch) this.choose(this.placed);
+        } else if (this.touch) this.setTool(null);
       } else if (!p.moved && p.again) this.setTool(null);
     } else if (p.kind === 'carry') {
       const restore = p.restore!;
@@ -861,11 +1095,20 @@ export class Game {
         this.putBack(restore);
       } else {
         this.remember(restore);
-        if (!this.pointerInside || !this.placeTool(false)) this.sound.remove();
+        const kept = this.pointerInside && this.placeTool(false);
+        if (!kept) this.sound.remove();
         this.setTool(null);
+        if (kept && this.touch) this.choose(this.placed);
         this.changed();
       }
+    } else if (p.kind === 'snow') {
+      if (!p.again) this.hooks.onToast(t('Drag over the snow to roll a ball.'));
+    } else if (p.kind === 'ball') this.picked = p.stack!;
+    else if (p.kind === 'deco') this.choose([p.hit!.deco]);
+    else if (p.kind === 'place') {
+      if (this.placeTool()) this.choose(this.placed);
     } else if (p.kind === 'orbit' && !p.moved) {
+      if (this.chosen) this.choose([]);
       if (e.button === 2) this.quickRemove();
       else if (p.stack?.awake) {
         this.lives.get(p.stack)!.hop();
@@ -879,6 +1122,7 @@ export class Game {
   private cancelPress(): void {
     const p = this.press;
     this.press = null;
+    this.pinch = null;
     this.picked = null;
     this.pointerMoved = false;
     if (p?.kind === 'roll') this.release();
@@ -967,7 +1211,7 @@ export class Game {
   }
 
   resizeTool(factor: number): void {
-    if (this.tool) this.tool.size = clamp(this.tool.size * factor, 0.6, 1.7);
+    if (this.tool) this.tool.size = clampSize(this.tool.size * factor);
   }
 
   private onKey(e: KeyboardEvent): void {
@@ -993,6 +1237,7 @@ export class Game {
       else if (this.tool) this.setTool(null);
       else if (this.mode === 'decorate' || this.mode === 'meet') this.setMode('build');
       else if (this.mode === 'photo') this.leavePhoto();
+      else if (document.fullscreenElement) void document.exitFullscreen();
     }
     if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'w', 'a', 's', 'd', 'q', 'e'].includes(k)) {
       if (e.target instanceof HTMLInputElement && e.target.type === 'range') return;
@@ -1213,6 +1458,7 @@ export class Game {
     v1.copy(s.root.position);
     v1.y += s.restHeight(h.ball.radius) + h.ball.radius * 1.15;
     const at = this.toScreen(v1);
+    if (this.touch) at.y -= 30; // clear of the finger
     const text = h.blocked ?? t(h.over || h.beside ? 'Let go to stack' : h.rolled < 0.25 && h.fresh ? 'Keep rolling' : sizeName(h.ball.radius));
     this.hooks.onTag({ ...at, text, warn: !!h.blocked });
     this.shadowsDirty = true;
@@ -1259,7 +1505,7 @@ export class Game {
       this.puff(s.x, s.groundY + 0.1, s.z, 0.15, 10, 0.8);
       this.dropStack(s);
       s.dispose();
-      this.hooks.onToast(t('Keep the button down and drag to roll.'));
+      this.hooks.onToast(t(this.touch ? 'Drag over the snow to roll a ball.' : 'Keep the button down and drag to roll.'));
       this.changed();
       return;
     } else {
@@ -1417,9 +1663,12 @@ export class Game {
   }
 
   resize(): void {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+    const w = this.canvas.clientWidth || window.innerWidth;
+    const h = this.canvas.clientHeight || window.innerHeight;
+    const turned = w > h !== this.size.w > this.size.h;
     this.size = { w, h };
+    if (turned && this.mode === 'title') this.frameTitle();
+    if (turned && this.target && (this.mode === 'decorate' || this.mode === 'meet')) this.frameSnowman(this.target, this.mode === 'decorate');
     const level = LEVELS[this.quality.level];
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.renderer.setPixelRatio(dpr);

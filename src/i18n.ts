@@ -10,7 +10,14 @@ export const DUTCH = {
   'This game draws in 3D and needs WebGL 2.': 'Dit spel tekent in 3D en heeft WebGL 2 nodig.',
   'Turn on hardware acceleration in your browser settings, or try another browser.':
     'Zet hardwareversnelling aan in je browserinstellingen, of probeer een andere browser.',
-  'A snowy field where you build snowmen with the mouse': 'Een besneeuwd veld waar je met de muis sneeuwpoppen bouwt',
+  'A snowy field where you build snowmen': 'Een besneeuwd veld waar je sneeuwpoppen bouwt',
+
+  // Installing and full screen
+  'Install as app': 'Installeren als app',
+  'Tap the Share button of your browser, then choose Add to Home Screen.':
+    'Tik op de deelknop van je browser en kies Zet op beginscherm.',
+  'Full screen': 'Volledig scherm',
+  'Leave full screen': 'Volledig scherm verlaten',
 
   // Buttons in the corner
   Tools: 'Knoppen',
@@ -34,6 +41,7 @@ export const DUTCH = {
 
   // Rolling
   'Hold the mouse button on the snow and drag to roll a ball.': 'Houd de muisknop ingedrukt op de sneeuw en sleep om een bal te rollen.',
+  'Drag over the snow to roll a ball.': 'Sleep over de sneeuw om een bal te rollen.',
   'Lovely. Roll another one, a bit smaller.': 'Mooi! Rol er nog een, iets kleiner.',
   'Now drag one ball against the other and let go.': 'Sleep nu de ene bal tegen de andere en laat los.',
   'Drag the next ball against it and let go.': 'Sleep de volgende bal ertegenaan en laat los.',
@@ -49,6 +57,7 @@ export const DUTCH = {
   'Put on top': 'Erop zetten',
   'This snowman is already dressed. Stack your ball with another loose ball.': 'Deze sneeuwpop is al versierd. Stapel je bal met een andere losse bal.',
   'You can also click a ball to stack or remove it.': 'Je kunt ook op een bal klikken om hem te stapelen of weg te halen.',
+  'You can also tap a ball to stack or remove it.': 'Je kunt ook op een bal tikken om hem te stapelen of weg te halen.',
   '{n} balls is the limit': 'Hoger dan {n} ballen gaat niet',
   Snowball: 'Sneeuwbal',
   'Good head': 'Goed als hoofd',
@@ -71,6 +80,15 @@ export const DUTCH = {
   'All done': 'Klaar',
   'Choose something below. Drag what you placed to move it, right-click to take it off.':
     'Kies hieronder iets uit. Sleep versiering om die te verplaatsen, klik er rechts op om die weg te halen.',
+  'Choose something below. Drag what you placed to move it, tap it to turn, resize or remove it.':
+    'Kies hieronder iets uit. Sleep versiering om die te verplaatsen, tik erop om te draaien, te vergroten of weg te halen.',
+  'Tap the snow to put it down.': 'Tik op de sneeuw om het neer te zetten.',
+  'Tap the snowman to place it, or drag to aim.': 'Tik op de sneeuwpop om het te plaatsen, of sleep om te richten.',
+  'Turn left': 'Linksom draaien',
+  'Turn right': 'Rechtsom draaien',
+  Smaller: 'Kleiner',
+  Bigger: 'Groter',
+  'Take it off': 'Weghalen',
   'Click in the snow to put it down. Scroll to turn it.': 'Klik in de sneeuw om het neer te zetten. Scroll om te draaien.',
   'Click to place. Scroll to turn.': 'Klik om te plaatsen. Scroll om te draaien.',
   'Click to place. Scroll to turn. Shift and scroll to resize.': 'Klik om te plaatsen. Scroll om te draaien, met Shift erbij wordt het groter of kleiner.',
@@ -150,6 +168,15 @@ export const DUTCH = {
   Drag: 'Slepen',
   Click: 'Klikken',
   Scroll: 'Scrollen',
+  Tap: 'Tikken',
+  'Two fingers': 'Twee vingers',
+  Pinch: 'Knijpen',
+  Twist: 'Draaien',
+  'the sky: look around': 'over de lucht: rondkijken',
+  'next to the snowman: look around': 'naast de sneeuwpop: rondkijken',
+  'turn the view': 'het beeld draaien',
+  'something you placed: turn, resize or remove it': 'op versiering: draaien, groter, kleiner of weg',
+  'full screen': 'volledig scherm',
   'Right-click': 'Rechts klikken',
   'Right-drag': 'Rechts slepen',
   'on the snow: roll a new ball': 'over de sneeuw: nieuwe bal rollen',

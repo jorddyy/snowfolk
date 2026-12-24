@@ -100,8 +100,8 @@ export function placeOnBall(stack: Stack, tool: Tool, index: number, dirIn: THRE
   };
 }
 
-/** The turn an item was given when it was placed: the reverse of placeOnBall. */
-export function rollOf(stack: Stack, index: number, data: DecoData): number {
+/** The direction an item was placed in, seen from the middle of its ball. */
+function dirOf(data: DecoData): THREE.Vector3 {
   const def = itemById.get(data.item)!;
   const q = new THREE.Quaternion().fromArray(data.q);
   const dir = new THREE.Vector3();
@@ -112,10 +112,39 @@ export function rollOf(stack: Stack, index: number, data: DecoData): number {
     if (tilt < 1e-3) dir.copy(Y);
     else dir.set(up.x, 0, up.z).normalize().multiplyScalar(Math.sin(tilt * 2 + 0.42)).addScaledVector(Y, Math.cos(tilt * 2 + 0.42));
   } else dir.copy(Z).applyQuaternion(q);
+  return dir;
+}
+
+/** The turn an item was given when it was placed: the reverse of placeOnBall. */
+export function rollOf(stack: Stack, index: number, data: DecoData): number {
+  const def = itemById.get(data.item)!;
+  const q = new THREE.Quaternion().fromArray(data.q);
+  const dir = dirOf(data);
   const plain = placeOnBall(stack, { def, color: data.color, roll: 0, size: 1 }, index, dir);
   const turn = new THREE.Quaternion().fromArray(plain.q).invert().multiply(q);
   const roll = 2 * Math.atan2(Math.abs(turn.y) > Math.abs(turn.z) ? turn.y : turn.z, turn.w);
   return data.flip ? -roll : roll;
+}
+
+/** The tool size an item was placed with. */
+export function sizeOf(stack: Stack, index: number, data: DecoData): number {
+  const def = itemById.get(data.item)!;
+  const R = stack.balls[index].radius;
+  if (def.placement === 'surface') return data.s / ((0.3 + 0.5 * R) / 0.55) / (def.role === 'friend' ? 1.15 : 1);
+  return def.placement === 'centre' || def.placement === 'hat' ? data.s / R : 1;
+}
+
+export const clampSize = (size: number) => clamp(size, 0.6, 1.7);
+
+/** The same item in the same spot, turned by `turn` radians and `grow` times as big. */
+export function adjusted(stack: Stack, index: number, data: DecoData, turn: number, grow: number): DecoData {
+  const tool: Tool = {
+    def: itemById.get(data.item)!,
+    color: data.color,
+    roll: rollOf(stack, index, data) + turn,
+    size: clampSize(sizeOf(stack, index, data) * grow),
+  };
+  return placeOnBall(stack, tool, index, dirOf(data), data.flip);
 }
 
 /** Where the middle of the face is: at the nose if there is one, otherwise straight ahead. */

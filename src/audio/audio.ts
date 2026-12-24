@@ -130,6 +130,11 @@ export class Sound {
     document.addEventListener('visibilitychange', this.onVisibility);
   }
 
+  /** Phones stop the sound for a call or another app, and only a new touch may start it again. */
+  wake(): void {
+    if (this.ctx && this.ctx.state !== 'running' && !document.hidden) void this.ctx.resume();
+  }
+
   /**
    * Only turns the volume down. Suspending the context would stop its clock: dancers would lose the
    * beat, and every sound made while muted would wait and play at once afterwards.

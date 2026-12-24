@@ -5,8 +5,9 @@ export const PHOTO = { w: 1800, h: 1200 };
 
 /** Size of the viewfinder on screen: 3:2, or square for an instant print. */
 export function frameBox(frame: Frame): { w: number; h: number } {
-  const h = Math.min(window.innerHeight * 0.74, (window.innerWidth * 0.86) / 1.5);
-  return { w: Math.round(frame === 'instant' ? h : h * 1.5), h: Math.round(h) };
+  const shape = frame === 'instant' ? 1 : 1.5;
+  const h = Math.min(window.innerHeight * 0.74, (window.innerWidth * 0.86) / shape);
+  return { w: Math.round(h * shape), h: Math.round(h) };
 }
 
 const TITLE = "'Bagel Fat One', sans-serif";

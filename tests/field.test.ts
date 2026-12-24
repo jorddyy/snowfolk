@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { demoContext, itemById, ITEMS } from '../src/game/items';
 import { Life, type WakeEvent } from '../src/game/life';
-import { mirrored, placeOnBall, rollOf, type Tool } from '../src/game/placing';
+import { adjusted, mirrored, placeOnBall, rollOf, sizeOf, type Tool } from '../src/game/placing';
 import { Ball, Stack } from '../src/game/stack';
 import { welcomeField } from '../src/game/welcome';
 import { cleanField, cleanSettings, DEFAULT_SETTINGS } from '../src/storage';
@@ -128,4 +128,29 @@ describe('life', () => {
     expect(life.activeMotion).toBe(false);
     s.dispose();
   });
+});
+
+describe('adjusting a placed item with buttons', () => {
+  const near = (a: number[], b: number[]) => a.forEach((n, i) => expect(n).toBeCloseTo(b[i], 4));
+  for (const def of ITEMS.filter((i) => i.on !== 'ground')) {
+    it(`${def.id} turns and resizes without moving away`, () => {
+      const s = snowman();
+      const dir = new THREE.Vector3(0.35, 0.3, 0.9).normalize();
+      for (const flip of def.pair ? [false, true] : [false]) {
+        const tool: Tool = { def, color: '#c8402f', roll: 0.3, size: 1.1 };
+        const index = def.placement === 'hat' ? 2 : 1;
+        const start = placeOnBall(s, tool, index, dir, flip);
+        const same = adjusted(s, index, start, 0, 1);
+        near(same.p, start.p);
+        expect(new THREE.Quaternion().fromArray(same.q).angleTo(new THREE.Quaternion().fromArray(start.q))).toBeLessThan(1e-3);
+        expect(same.s).toBeCloseTo(start.s, 5);
+        expect(same.flip).toBe(start.flip);
+        const turned = adjusted(s, index, start, 0.25, 1);
+        expect(rollOf(s, index, turned)).toBeCloseTo(0.55, 3);
+        if (def.placement === 'neck' || def.placement === 'wrap') continue;
+        expect(sizeOf(s, index, adjusted(s, index, start, 0, 1.2))).toBeCloseTo(1.32, 4);
+        expect(sizeOf(s, index, adjusted(s, index, start, 0, 9))).toBeCloseTo(1.7, 4);
+      }
+    });
+  }
 });

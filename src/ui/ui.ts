@@ -12,10 +12,14 @@ export const MARKUP = /* html */ `
 <section class="title" data-show="title">
   <h1>Snowfolk</h1>
   <p>Roll it. Stack it. Dress it up.<br />Then see who wakes up.</p>
-  <button class="btn primary big" id="start">Step outside</button>
+  <div class="title-buttons">
+    <button class="btn primary big" id="start">Step outside</button>
+    <button class="btn install" hidden>Install as app</button>
+  </div>
 </section>
 
 <nav class="corner" data-show="title" aria-label="Tools">
+  <button class="round fullscreen"></button>
   <button class="round lang"></button>
 </nav>
 <nav class="corner" data-show="build decorate meet" aria-label="Tools">
@@ -23,7 +27,8 @@ export const MARKUP = /* html */ `
   <button class="round" id="sky" title="Sky and weather" aria-label="Sky and weather" aria-expanded="false">${icons.sky}</button>
   <button class="round" id="sound" title="Sound" aria-label="Sound"></button>
   <button class="round" id="photo" title="Take a photo" aria-label="Take a photo">${icons.camera}</button>
-  <button class="round lang"></button>
+  <button class="round fullscreen roomy"></button>
+  <button class="round lang roomy"></button>
   <button class="round" id="menu" title="Settings" aria-label="Settings">${icons.menu}</button>
 </nav>
 
@@ -37,39 +42,58 @@ export const MARKUP = /* html */ `
 </section>
 
 <div class="controls-corner" data-show="build decorate meet">
-  <button class="btn" id="controls" aria-expanded="false" aria-controls="controls-panel">${icons.mouse}<span>Controls</span></button>
+  <button class="btn" id="controls" aria-expanded="false" aria-controls="controls-panel" aria-label="Controls"><i data-input="mouse">${icons.mouse}</i><i data-input="touch">${icons.touch}</i><span>Controls</span></button>
 </div>
 <section class="panel controls" id="controls-panel" aria-label="Controls" hidden>
   <h3 data-for="build meet">Building</h3>
   <ul data-for="build meet">
     <li><span><kbd>Drag</kbd></span><span>on the snow: roll a new ball</span></li>
     <li><span><kbd>Drag</kbd></span><span>a ball against another and let go: stack them</span></li>
-    <li><span><kbd>Click</kbd></span><span>a ball: put it on top or remove it</span></li>
-    <li><span><kbd>Click</kbd></span><span>a snowman: decorate it</span></li>
+    <li><span><kbd data-input="mouse">Click</kbd><kbd data-input="touch">Tap</kbd></span><span>a ball: put it on top or remove it</span></li>
+    <li><span><kbd data-input="mouse">Click</kbd><kbd data-input="touch">Tap</kbd></span><span>a snowman: decorate it</span></li>
   </ul>
   <h3 data-for="decorate">Decorating</h3>
   <ul data-for="decorate">
-    <li><span><kbd>Click</kbd></span><span>an item, then the snowman: put it on</span></li>
+    <li><span><kbd data-input="mouse">Click</kbd><kbd data-input="touch">Tap</kbd></span><span>an item, then the snowman: put it on</span></li>
     <li><span><kbd>Drag</kbd></span><span>something you placed: move it</span></li>
-    <li><span><kbd>Right-click</kbd></span><span>something you placed: take it off</span></li>
-    <li><span><kbd>Scroll</kbd></span><span>turn the item in your hand</span></li>
-    <li><span><kbd>Shift</kbd> <kbd>Scroll</kbd></span><span>make it bigger or smaller</span></li>
+    <li data-input="touch"><span><kbd>Tap</kbd></span><span>something you placed: turn, resize or remove it</span></li>
+    <li data-input="mouse"><span><kbd>Right-click</kbd></span><span>something you placed: take it off</span></li>
+    <li data-input="mouse"><span><kbd>Scroll</kbd></span><span>turn the item in your hand</span></li>
+    <li data-input="mouse"><span><kbd>Shift</kbd> <kbd>Scroll</kbd></span><span>make it bigger or smaller</span></li>
   </ul>
   <h3>View</h3>
-  <ul>
+  <ul data-input="touch">
+    <li data-for="build"><span><kbd>Drag</kbd></span><span>the sky: look around</span></li>
+    <li data-for="decorate meet"><span><kbd>Drag</kbd></span><span>next to the snowman: look around</span></li>
+    <li data-for="build"><span><kbd>Two fingers</kbd></span><span>move across the field</span></li>
+    <li><span><kbd>Pinch</kbd></span><span>zoom in and out</span></li>
+    <li><span><kbd>Twist</kbd></span><span>turn the view</span></li>
+  </ul>
+  <ul data-input="mouse">
     <li><span><kbd>Right-drag</kbd></span><span>look around, or up at the sky</span></li>
     <li><span><kbd>Scroll</kbd></span><span>zoom in and out</span></li>
     <li><span><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></span><span>move across the field</span></li>
     <li><span><kbd>Ctrl</kbd> <kbd>Z</kbd></span><span>undo</span></li>
+    <li><span><kbd>F</kbd></span><span>full screen</span></li>
   </ul>
 </section>
 
 <section class="hint" data-show="build">
-  <p><span id="hint" aria-live="polite"></span><small id="hint-remove">You can also click a ball to stack or remove it.</small></p>
+  <p><span id="hint" aria-live="polite"></span><small id="hint-remove"><span data-input="mouse">You can also click a ball to stack or remove it.</span><span data-input="touch">You can also tap a ball to stack or remove it.</span></small></p>
   <button class="btn primary" id="to-decorate" hidden>Decorate it</button>
 </section>
 
 <section class="tray" data-show="decorate" aria-label="Decorations">
+  <div class="tray-over">
+    <p class="tip" id="tip"></p>
+    <div class="adjust" id="adjust" hidden>
+      <button class="round" id="turn-left" title="Turn left" aria-label="Turn left">${icons.turnLeft}</button>
+      <button class="round" id="turn-right" title="Turn right" aria-label="Turn right">${icons.turnRight}</button>
+      <button class="round" id="smaller" title="Smaller" aria-label="Smaller">${icons.smaller}</button>
+      <button class="round" id="bigger" title="Bigger" aria-label="Bigger">${icons.bigger}</button>
+      <button class="round" id="take-off" title="Take it off" aria-label="Take it off">${icons.trash}</button>
+    </div>
+  </div>
   <div class="tray-top">
     <button class="round small" id="leave" title="Back to the field (Esc)" aria-label="Back to the field">${icons.back}</button>
     <div class="tabs" role="tablist">${CATEGORIES.map((c) => `<button role="tab" data-cat="${c.id}">${c.label}</button>`).join('')}</div>
@@ -87,7 +111,6 @@ export const MARKUP = /* html */ `
     </div>
   </div>
 </section>
-<p class="tip" id="tip" data-show="decorate"></p>
 
 <section class="meet" data-show="meet">
   <button class="btn" id="dance"></button>
@@ -123,8 +146,16 @@ export const MARKUP = /* html */ `
   <div class="choices" id="graphics">
     <button data-g="auto">Automatic</button><button data-g="fast">Fastest</button><button data-g="pretty">Prettiest</button>
   </div>
+  <div class="cramped menu-tools"><button class="round small lang"></button><button class="round small fullscreen"></button></div>
   <p class="fine">Your field is saved in this browser.</p>
+  <button class="btn quiet install" hidden>Install as app</button>
   <button class="btn quiet" id="clear">Start with an empty field</button>
+</dialog>
+
+<dialog id="install-dialog" aria-labelledby="install-title">
+  <button class="round small dialog-close" data-close aria-label="Close">${icons.close}</button>
+  <h2 id="install-title">Install as app</h2>
+  <p>Tap the Share button of your browser, then choose Add to Home Screen.</p>
 </dialog>
 
 <dialog id="photo-dialog" aria-label="Your photo">
@@ -132,6 +163,15 @@ export const MARKUP = /* html */ `
   <div class="row"><button class="btn" data-close>Take another</button><button class="btn primary" id="save-photo">Save picture</button></div>
 </dialog>
 `;
+
+/** Chrome, Edge and Samsung Internet offer to install the game through this event. */
+interface InstallPrompt extends Event {
+  prompt(): Promise<unknown>;
+}
+
+/** iPhones and iPads; an iPad presents itself as a Mac with a touch screen. */
+const isApple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const isInstalled = () => window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || !!(navigator as { standalone?: boolean }).standalone;
 
 export class UI implements Hooks {
   private root = $('#ui');
@@ -146,9 +186,24 @@ export class UI implements Hooks {
   private filled = new Set<string>();
 
   private translatePage: () => void;
+  /** Fingers cannot hover, scroll or right-click, so texts and buttons differ. */
+  private touch = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+  private installPrompt: InstallPrompt | null = null;
+  private installed = isInstalled();
 
   constructor() {
     this.root.innerHTML = MARKUP;
+    document.body.classList.toggle('touch', this.touch);
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      this.installPrompt = e as InstallPrompt;
+      this.showInstall();
+    });
+    window.addEventListener('appinstalled', () => {
+      this.installed = true;
+      this.showInstall();
+    });
+    this.showInstall();
     this.translatePage = translatable(this.root);
     this.showLanguage();
   }
@@ -182,6 +237,22 @@ export class UI implements Hooks {
         game.sound.click();
       }),
     );
+    this.root.querySelectorAll<HTMLElement>('.fullscreen').forEach((b) => {
+      // iPhones cannot do this, and an installed app on a phone already fills the screen.
+      b.hidden = !document.fullscreenEnabled || (this.installed && this.touch);
+      b.addEventListener('click', () => {
+        game.sound.click();
+        this.toggleFullscreen();
+      });
+    });
+    document.addEventListener('fullscreenchange', () => this.showFullscreen());
+    this.root.querySelectorAll<HTMLElement>('.install').forEach((b) => b.addEventListener('click', () => this.install()));
+    window.addEventListener('pointerdown', (e) => this.setTouch(e.pointerType !== 'mouse'), true);
+    on('#turn-left', () => game.adjustChosen(Math.PI / 12, 1));
+    on('#turn-right', () => game.adjustChosen(-Math.PI / 12, 1));
+    on('#smaller', () => game.adjustChosen(0, 1 / 1.1));
+    on('#bigger', () => game.adjustChosen(0, 1.1));
+    on('#take-off', () => game.removeChosen());
     on('#photo', () => game.enterPhoto());
     on('#menu', () => this.open('#menu-dialog'));
     on('#leave', () => game.setMode('build'));
@@ -280,6 +351,7 @@ export class UI implements Hooks {
       const k = e.key.toLowerCase();
       if (k === 'm' && game.mode !== 'title') $('#sound').click();
       if ((k === 'h' || k === '?') && ['build', 'decorate', 'meet'].includes(game.mode)) this.toggleControls();
+      if (k === 'f' && !e.repeat && document.fullscreenEnabled) this.toggleFullscreen();
       if (k === 'p' && game.mode !== 'photo') game.enterPhoto();
       if (k === ' ' && game.mode === 'photo' && !(e.target instanceof HTMLButtonElement)) {
         e.preventDefault();
@@ -298,7 +370,7 @@ export class UI implements Hooks {
     this.translatePage();
     document.documentElement.lang = language();
     document.title = t('Snowfolk · build a snowman');
-    $('#view').setAttribute('aria-label', t('A snowy field where you build snowmen with the mouse'));
+    $('#view').setAttribute('aria-label', t('A snowy field where you build snowmen'));
     const dutch = language() === 'nl';
     this.root.querySelectorAll<HTMLElement>('.lang').forEach((b) => {
       b.textContent = dutch ? 'EN' : 'NL';
@@ -306,12 +378,59 @@ export class UI implements Hooks {
       b.title = dutch ? 'Play in English' : 'Speel in het Nederlands';
       b.setAttribute('aria-label', b.title);
     });
+    this.showFullscreen();
     if (!this.game) return;
     $('#swatches').dataset.key = '';
     $('#bubble').hidden = true;
     $('#toast').hidden = true;
     if (this.game.mode === 'decorate') this.renderItems();
     else this.onState();
+  }
+
+  private setTouch(touch: boolean): void {
+    if (touch === this.touch) return;
+    this.touch = touch;
+    document.body.classList.toggle('touch', touch);
+    this.onState();
+  }
+
+  // ───────────── Full screen and installing
+
+  private toggleFullscreen(): void {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen();
+      return;
+    }
+    // Where possible Escape keeps meaning "back" in the game; holding it always leaves full screen.
+    const { keyboard } = navigator as { keyboard?: { lock?(keys: string[]): Promise<void> } };
+    document.documentElement
+      .requestFullscreen({ navigationUI: 'hide' })
+      .then(() => keyboard?.lock?.(['Escape']))
+      .catch(() => undefined);
+  }
+
+  private showFullscreen(): void {
+    const on = !!document.fullscreenElement;
+    this.root.querySelectorAll<HTMLElement>('.fullscreen').forEach((b) => {
+      b.innerHTML = on ? icons.shrink : icons.expand;
+      b.title = t(on ? 'Leave full screen' : 'Full screen');
+      b.setAttribute('aria-label', b.title);
+    });
+  }
+
+  private showInstall(): void {
+    const show = !this.installed && (!!this.installPrompt || isApple());
+    this.root.querySelectorAll<HTMLElement>('.install').forEach((b) => (b.hidden = !show));
+  }
+
+  private install(): void {
+    this.root.querySelectorAll<HTMLDialogElement>('dialog[open]').forEach((d) => d.close());
+    const prompt = this.installPrompt;
+    if (!prompt) return this.open('#install-dialog');
+    // A prompt works only once; the browser sends a new one if the player declines.
+    this.installPrompt = null;
+    this.showInstall();
+    void prompt.prompt();
   }
 
   // ───────────── Hooks called by the game
@@ -366,6 +485,10 @@ export class UI implements Hooks {
       const wake = $('#wake');
       wake.textContent = t(g.target?.awake ? 'All done' : 'Bring to life');
       $('#tip').textContent = t(this.tip());
+      const adjust = g.adjustable;
+      $('#adjust').hidden = !adjust;
+      $('#tip').hidden = !!adjust;
+      $<HTMLButtonElement>('#smaller').disabled = $<HTMLButtonElement>('#bigger').disabled = !adjust?.resize;
       const name = $<HTMLInputElement>('#name');
       if (document.activeElement !== name) name.value = g.target?.name ?? '';
     }
@@ -440,7 +563,7 @@ export class UI implements Hooks {
     const loose = this.game.stacks.filter((s) => !s.isSnowman).length;
     const plain = this.game.stacks.filter((s) => s.isSnowman && !s.awake);
     const tallest = Math.max(0, ...plain.map((s) => s.balls.length));
-    let text: Text = 'Hold the mouse button on the snow and drag to roll a ball.';
+    let text: Text = this.touch ? 'Drag over the snow to roll a ball.' : 'Hold the mouse button on the snow and drag to roll a ball.';
     if (tallest >= 3) text = 'That is a fine snowman.';
     else if (tallest === 2) text = loose ? 'Drag the next ball against it and let go.' : 'Add a head, or start decorating.';
     else if (loose >= 2) text = 'Now drag one ball against the other and let go.';
@@ -452,6 +575,10 @@ export class UI implements Hooks {
 
   private tip(): Text {
     const tool = this.game.tool;
+    if (this.touch) {
+      if (!tool) return 'Choose something below. Drag what you placed to move it, tap it to turn, resize or remove it.';
+      return tool.def.on === 'ground' ? 'Tap the snow to put it down.' : 'Tap the snowman to place it, or drag to aim.';
+    }
     if (!tool) return 'Choose something below. Drag what you placed to move it, right-click to take it off.';
     if (tool.def.on === 'ground') return 'Click in the snow to put it down. Scroll to turn it.';
     if (tool.def.placement === 'neck' || tool.def.placement === 'wrap') return 'Click to place. Scroll to turn.';
@@ -471,16 +598,32 @@ export class UI implements Hooks {
         b.dataset.item = def.id;
         b.innerHTML = `<img alt="" width="72" height="72" draggable="false" /><span>${t(def.label)}</span>`;
         // On press rather than click, so an item can be dragged straight onto the snowman.
+        // A finger may also want to scroll the tray, so there a tap chooses and pulling up drags.
+        let tapping = false;
         b.addEventListener('pointerdown', (e) => {
+          tapping = e.pointerType !== 'mouse';
           if (e.button !== 0) return;
+          // A finger is tied to whatever it touched, here often the picture inside the button.
+          const touched = e.target as Element;
+          if (touched.hasPointerCapture(e.pointerId)) touched.releasePointerCapture(e.pointerId);
+          if (tapping) {
+            this.awaitPull(e, () => {
+              tapping = false;
+              this.choose(def.id, e);
+            });
+            return;
+          }
           e.preventDefault();
-          if (b.hasPointerCapture(e.pointerId)) b.releasePointerCapture(e.pointerId);
-          this.choose(def.id, true);
+          this.choose(def.id, e);
+        });
+        b.addEventListener('click', () => {
+          if (tapping) this.choose(def.id, null);
+          tapping = false;
         });
         b.addEventListener('keydown', (e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
-            this.choose(def.id, false);
+            this.choose(def.id, null);
           }
         });
         return b;
@@ -493,12 +636,31 @@ export class UI implements Hooks {
     this.onState();
   }
 
-  private choose(id: string, fromPointer: boolean): void {
+  /** Calls `pulled` when the finger moves up out of the tray, not when it scrolls or taps. */
+  private awaitPull(down: PointerEvent, pulled: () => void): void {
+    const stop = new AbortController();
+    const mine = (fn: (e: PointerEvent) => void) => (e: PointerEvent) => {
+      if (e.pointerId === down.pointerId) fn(e);
+    };
+    const { signal } = stop;
+    window.addEventListener('pointermove', mine((e) => {
+      const up = down.clientY - e.clientY;
+      if (up < 12 || up < Math.abs(e.clientX - down.clientX)) return;
+      stop.abort();
+      pulled();
+    }), { signal, capture: true });
+    window.addEventListener('pointerup', mine(() => stop.abort()), { signal });
+    window.addEventListener('pointercancel', mine(() => stop.abort()), { signal });
+  }
+
+  /** `down` is the press that may drag the item out of the tray; without it the item is only picked. */
+  private choose(id: string, down: PointerEvent | null): void {
     const def = ITEMS.find((i) => i.id === id)!;
     this.game.sound.click();
     const again = this.game.tool?.def === def;
-    if (again && !fromPointer) this.game.setTool(null);
-    else this.game.setTool(def, this.colorOf(def.id, def.colors), fromPointer, again);
+    const from = down && { id: down.pointerId, x: down.clientX, y: down.clientY, touch: down.pointerType !== 'mouse' };
+    if (again && !from) this.game.setTool(null);
+    else this.game.setTool(def, this.colorOf(def.id, def.colors), from, again);
   }
 
   /** Portraits are drawn one per frame, so opening the tray never stutters. */
@@ -592,9 +754,15 @@ export class UI implements Hooks {
     const slug = (this.game.target?.name ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
     this.photoCanvas?.toBlob((blob) => {
       if (!blob) return;
+      const file = new File([blob], slug ? `snowfolk-${slug}.png` : 'snowfolk-postcard.png', { type: 'image/png' });
+      // On an iPhone only the share sheet can put a picture among the photos.
+      if (isApple() && navigator.canShare?.({ files: [file] })) {
+        navigator.share({ files: [file] }).catch(() => undefined);
+        return;
+      }
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = slug ? `snowfolk-${slug}.png` : 'snowfolk-postcard.png';
+      a.download = file.name;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
     }, 'image/png');

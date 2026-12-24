@@ -6,6 +6,15 @@ const LIMIT = 24.2;
 /** Below this angle the camera stays put, just above the snow, and tilts up to the sky instead. */
 const LOWEST = 0.05;
 
+/**
+ * On a narrow (portrait) screen the usual view would show only a sliver of the field.
+ * Part of the missing width comes from a wider lens and part from standing further back.
+ */
+export function fitAspect(aspect: number): { lens: number; distance: number } {
+  const narrow = Math.max(1, 1.2 / Math.max(aspect, 0.3));
+  return { lens: narrow ** 0.3, distance: narrow ** 0.2 };
+}
+
 /** An orbiting camera that eases towards its goal and never dips below the snow. */
 export class CameraRig {
   readonly camera = new THREE.PerspectiveCamera(42, 1, 0.12, 700);
@@ -24,6 +33,7 @@ export class CameraRig {
   private now = { yaw: 0, pitch: 0.3, distance: 12, shift: 0, fov: 42, target: new THREE.Vector3() };
   private dir = new THREE.Vector3();
   private shownShift = 0;
+  private stretch = 1;
 
   snap(): void {
     Object.assign(this.now, { yaw: this.yaw, pitch: this.pitch, distance: this.distance, shift: this.shift, fov: this.fov });
@@ -57,7 +67,7 @@ export class CameraRig {
   }
 
   get viewDistance(): number {
-    return this.now.distance;
+    return this.now.distance * this.stretch;
   }
   get currentYaw(): number {
     return this.now.yaw;
@@ -66,6 +76,8 @@ export class CameraRig {
   update(dt: number, aspect: number): void {
     const n = this.now;
     const k = this.speed;
+    const fit = fitAspect(aspect);
+    this.stretch = fit.distance;
     n.yaw += angleDelta(n.yaw, this.yaw) * (1 - Math.exp(-k * dt));
     if (Math.abs(n.yaw) > TAU * 4) {
       const turns = Math.round(n.yaw / TAU) * TAU;
@@ -82,7 +94,7 @@ export class CameraRig {
     const p = this.camera.position;
     const dir = this.dir.set(Math.sin(n.yaw) * cp, Math.sin(height), Math.cos(n.yaw) * cp);
     // Pull in rather than fly through the forest around the field.
-    let dist = n.distance;
+    let dist = n.distance * this.stretch;
     const reach = (d: number) => Math.hypot(n.target.x + dir.x * d, n.target.z + dir.z * d);
     if (reach(dist) > LIMIT) {
       let lo = 0;
@@ -98,9 +110,10 @@ export class CameraRig {
     p.y = Math.max(p.y, terrainHeight(p.x, p.z) + 0.45);
     this.camera.lookAt(n.target);
     if (n.pitch < LOWEST) this.camera.rotateX(LOWEST - n.pitch);
-    if (this.camera.aspect !== aspect || Math.abs(this.camera.fov - n.fov) > 1e-3 || Math.abs(this.shownShift - n.shift) > 1e-4) {
+    const fov = (Math.atan(Math.tan((n.fov * Math.PI) / 360) * fit.lens) * 360) / Math.PI;
+    if (this.camera.aspect !== aspect || Math.abs(this.camera.fov - fov) > 1e-3 || Math.abs(this.shownShift - n.shift) > 1e-4) {
       this.camera.aspect = aspect;
-      this.camera.fov = n.fov;
+      this.camera.fov = fov;
       this.shownShift = n.shift;
       this.camera.setViewOffset(1000 * aspect, 1000, 0, n.shift * 1000, 1000 * aspect, 1000);
       this.camera.updateProjectionMatrix();

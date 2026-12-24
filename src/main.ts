@@ -26,6 +26,8 @@ function boot(): void {
     game.tick(now);
   };
   requestAnimationFrame(loop);
+  // Keeps a copy of the game, so it also starts without internet. See pwa.ts.
+  if (import.meta.env.PROD && 'serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(console.warn);
 }
 
 boot();
