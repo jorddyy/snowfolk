@@ -74,7 +74,7 @@ export const MARKUP = /* html */ `
     <button class="round small" id="leave" title="Back to the field (Esc)" aria-label="Back to the field">${icons.back}</button>
     <div class="tabs" role="tablist">${CATEGORIES.map((c) => `<button role="tab" data-cat="${c.id}">${c.label}</button>`).join('')}</div>
     <div class="swatches" id="swatches" aria-label="Colour"></div>
-    <label class="switch mirror" title="Place eyes, arms and cheeks in pairs, left and right of the nose"><input type="checkbox" id="mirror" /><span></span>Both sides</label>
+    <label class="switch mirror" title="Place eyes, arms and cheeks in pairs, left and right of the nose"><input type="checkbox" id="mirror" /><span></span>${icons.mirror}<em class="mirror-label">Both sides</em></label>
   </div>
   <div class="tray-main">
     <div class="items" id="items"></div>
@@ -141,6 +141,7 @@ export class UI implements Hooks {
   private colors = new Map<string, string>();
   private frame: Frame = 'postcard';
   private toastTimer = 0;
+  private thumbRaf = 0;
   private photoCanvas: HTMLCanvasElement | null = null;
   private filled = new Set<string>();
 
@@ -266,7 +267,7 @@ export class UI implements Hooks {
     const name = $<HTMLInputElement>('#name');
     name.addEventListener('input', () => {
       if (game.target) game.target.name = name.value.trim();
-      game.saveNow();
+      game.saveSoon();
     });
     name.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === 'Escape') name.blur();
@@ -335,14 +336,29 @@ export class UI implements Hooks {
     }
   }
 
+  onEscape(): boolean {
+    let closed = false;
+    if (!$('#controls-panel').hidden) {
+      this.toggleControls(false);
+      closed = true;
+    }
+    if (!$('#sky-panel').hidden) {
+      this.toggleSky(false);
+      closed = true;
+    }
+    return closed;
+  }
+
   onState(): void {
     const g = this.game;
     if (!g) return;
     $<HTMLButtonElement>('#undo').disabled = !g.canUndo;
     const sound = $('#sound');
+    const soundLabel = t(g.settings.muted ? 'Turn sound on' : 'Turn sound off');
     sound.innerHTML = g.settings.muted ? icons.soundOff : icons.soundOn;
-    sound.setAttribute('aria-label', t(g.settings.muted ? 'Turn sound on' : 'Turn sound off'));
-    $('#dance').textContent = t(g.dancing ? 'Stop the music' : 'Dance!');
+    sound.title = soundLabel;
+    sound.setAttribute('aria-label', soundLabel);
+    $('#dance').textContent = t(g.dancing ? 'Stop dancing' : 'Dance!');
     if (g.mode === 'build') this.updateHint();
     if (g.mode === 'decorate') {
       this.root.querySelectorAll<HTMLElement>('#items button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.item === g.tool?.def.id)));
@@ -471,6 +487,8 @@ export class UI implements Hooks {
       }),
     );
     box.scrollLeft = 0;
+    cancelAnimationFrame(this.thumbRaf);
+    this.thumbRaf = 0;
     this.fillThumbs();
     this.onState();
   }
@@ -493,7 +511,8 @@ export class UI implements Hooks {
     if (!this.filled.has(def.id)) {
       this.filled.add(def.id);
       this.game.quality.pause(0.3);
-      requestAnimationFrame(() => this.fillThumbs());
+      cancelAnimationFrame(this.thumbRaf);
+      this.thumbRaf = requestAnimationFrame(() => this.fillThumbs());
     } else this.fillThumbs();
   }
 
@@ -570,11 +589,12 @@ export class UI implements Hooks {
   }
 
   private savePhoto(): void {
+    const slug = (this.game.target?.name ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
     this.photoCanvas?.toBlob((blob) => {
       if (!blob) return;
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = 'snowfolk-postcard.png';
+      a.download = slug ? `snowfolk-${slug}.png` : 'snowfolk-postcard.png';
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
     }, 'image/png');

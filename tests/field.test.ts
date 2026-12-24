@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { demoContext, itemById, ITEMS } from '../src/game/items';
+import { Life, type WakeEvent } from '../src/game/life';
 import { mirrored, placeOnBall, rollOf, type Tool } from '../src/game/placing';
 import { Ball, Stack } from '../src/game/stack';
 import { welcomeField } from '../src/game/welcome';
@@ -83,5 +84,27 @@ describe('saving', () => {
       expect(cleanField(bad)).toEqual({ stacks: [], ground: [] });
     }
     expect(cleanSettings({ time: 9, graphics: 'ultra' })).toEqual({ ...DEFAULT_SETTINGS, time: 1 });
+  });
+});
+
+describe('life', () => {
+  it('fires wake events in order and settles to calm idle motion', () => {
+    const s = snowman();
+    const events: WakeEvent[] = [];
+    const life = new Life(s, (e) => {
+      events.push(e);
+      if (e === 'land') s.awake = true;
+    });
+    life.wake();
+    expect(life.activeMotion).toBe(true);
+    for (let t = 0; t < 11; t += 0.05) {
+      life.update(0.05, { time: t, beat: (t * 2) % 1, beatIndex: Math.floor(t * 2), gaze: null });
+    }
+    expect(events).toEqual(['gather', 'burst', 'land', 'hello', 'done']);
+    expect(life.waking).toBe(false);
+    expect(life.activeMotion).toBe(false);
+    life.hop();
+    expect(life.activeMotion).toBe(true);
+    s.dispose();
   });
 });

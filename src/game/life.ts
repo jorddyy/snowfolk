@@ -13,6 +13,8 @@ export interface LifeContext {
 }
 
 const axis = new THREE.Vector3();
+const pitchAxis = new THREE.Vector3();
+const localAxis = new THREE.Vector3();
 const q = new THREE.Quaternion();
 const q2 = new THREE.Quaternion();
 const Y = new THREE.Vector3(0, 1, 0);
@@ -42,6 +44,10 @@ export class Life {
   }
   get active(): boolean {
     return this.stack.awake || this.waking;
+  }
+  /** True when the snowman is doing visible motion that warrants shadow updates. */
+  get activeMotion(): boolean {
+    return this.waking || this.hopT >= 0 || this.waveT >= 0 || this.dance > 0.01;
   }
 
   wake(): void {
@@ -172,11 +178,14 @@ export class Life {
       if (i === 0) b.pivot.quaternion.premultiply(q.setFromAxisAngle(Y, turn));
       if (isTop && i > 0) {
         b.pivot.quaternion.multiply(q.setFromAxisAngle(Y, this.yaw));
-        q2.setFromAxisAngle(new THREE.Vector3(Math.cos(s.facing), 0, -Math.sin(s.facing)), this.pitch);
+        pitchAxis.set(Math.cos(s.facing), 0, -Math.sin(s.facing));
+        q2.setFromAxisAngle(pitchAxis, this.pitch);
         b.pivot.quaternion.multiply(q2);
       }
     });
 
+    let armTotal = 0;
+    for (const b of s.balls) for (const deco of b.decos) if (deco.def.role === 'arm') armTotal++;
     let arm = 0;
     for (const b of s.balls) {
       for (const deco of b.decos) {
@@ -190,17 +199,13 @@ export class Life {
           let angle = 0.05 * Math.sin(ctx.time * 1.7 + arm) * idle;
           angle += d * (0.32 + 0.38 * Math.sin((ctx.beatIndex + ctx.beat) * Math.PI + (side > 0 ? 0 : Math.PI)));
           // The first arm (or the one on the right) does the waving.
-          if (wave > 0 && (side > 0 || this.armCount() === 1)) angle += wave * (0.62 + 0.36 * Math.sin(this.waveT * 13));
+          if (wave > 0 && (side > 0 || armTotal === 1)) angle += wave * (0.62 + 0.36 * Math.sin(this.waveT * 13));
           if (lift > 0.02 && !d) angle += Math.min(0.6, lift * 1.5);
           this.raise(deco, angle, forward);
           arm++;
         }
       }
     }
-  }
-
-  private armCount(): number {
-    return this.stack.balls.reduce((n, b) => n + b.decos.filter((x) => x.def.role === 'arm').length, 0);
   }
 
   /** +1 when the item sits on the snowman's left as you face it from the front, else -1. */
@@ -212,8 +217,8 @@ export class Life {
 
   /** Lifts an arm in the plane you see from the front. */
   private raise(deco: Deco, angle: number, forward: THREE.Vector3): void {
-    const local = forward.clone().applyQuaternion(q.copy(deco.outer.quaternion).invert());
-    deco.inner.quaternion.setFromAxisAngle(local, angle * this.sideOf(deco));
+    localAxis.copy(forward).applyQuaternion(q.copy(deco.outer.quaternion).invert());
+    deco.inner.quaternion.setFromAxisAngle(localAxis, angle * this.sideOf(deco));
   }
 
   /** Puts every part back in its resting pose. */

@@ -119,7 +119,7 @@ export const DUTCH = {
 
   // Meeting your snowman
   'Dance!': 'Dansen!',
-  'Stop the music': 'Stop de muziek',
+  'Stop dancing': 'Stop met dansen',
   'Change outfit': 'Andere outfit',
   'Build another': 'Bouw er nog een',
   "Hello! I'm {name}!": 'Hallo! Ik ben {name}!',

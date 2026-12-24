@@ -167,7 +167,8 @@ class GpuTimer {
     }
     if (!ext || this.pending || this.skip-- > 0) return draw();
     const query = gl.createQuery();
-    gl.beginQuery(ext.TIME_ELAPSED_EXT, query!);
+    if (!query) return draw();
+    gl.beginQuery(ext.TIME_ELAPSED_EXT, query);
     draw();
     gl.endQuery(ext.TIME_ELAPSED_EXT);
     this.pending = query;

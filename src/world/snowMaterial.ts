@@ -35,7 +35,7 @@ float snowGlint(vec3 p, vec3 view) {
 `;
 
 /** Snowballs and snowy lumps. Colour comes from vertex colours when present. */
-export function makeSnowMaterial(options: { hover?: boolean } = {}): THREE.MeshLambertMaterial & {
+export function makeSnowMaterial(): THREE.MeshLambertMaterial & {
   userData: { uHover: { value: number }; uScale: { value: number } };
 } {
   const mat = new THREE.MeshLambertMaterial({ color: 0xf6f9ff });
@@ -82,7 +82,7 @@ export function makeSnowMaterial(options: { hover?: boolean } = {}): THREE.MeshL
         #include <opaque_fragment>`,
       );
   };
-  mat.customProgramCacheKey = () => 'snow-lump' + (options.hover ? '-h' : '');
+  mat.customProgramCacheKey = () => 'snow-lump';
   return mat as never;
 }
 
@@ -93,9 +93,11 @@ export function makeGroundMaterial(trail: THREE.Texture): THREE.MeshLambertMater
     Object.assign(shader.uniforms, snowUniforms, { uTrail: { value: trail } });
     const trailFn = /* glsl */ `
       uniform sampler2D uTrail;
-      float trailHeight(vec2 uv) {
-        vec2 t = texture2D(uTrail, uv).rg;
+      float trailHeightVal(vec2 t) {
         return t.g * (1.0 - smoothstep(0.0, 0.05, t.r)) - t.r;
+      }
+      float trailHeight(vec2 uv) {
+        return trailHeightVal(texture2D(uTrail, uv).rg);
       }
       float trailMask(vec2 uv) {
         vec2 e = smoothstep(vec2(0.0), vec2(0.02), uv) * smoothstep(vec2(0.0), vec2(0.02), 1.0 - uv);
@@ -127,10 +129,14 @@ export function makeGroundMaterial(trail: THREE.Texture): THREE.MeshLambertMater
           if (m > 0.0) {
             const float e = 1.0 / 1024.0;
             float w = ${(TRAIL_HALF * 2).toFixed(1)} * e * 2.0;
-            vec2 grad = vec2(trailHeight(tuv + vec2(e, 0.0)) - trailHeight(tuv - vec2(e, 0.0)),
-                             trailHeight(tuv + vec2(0.0, e)) - trailHeight(tuv - vec2(0.0, e))) / w;
+            vec2 txp = texture2D(uTrail, tuv + vec2(e, 0.0)).rg;
+            vec2 txn = texture2D(uTrail, tuv - vec2(e, 0.0)).rg;
+            vec2 typ = texture2D(uTrail, tuv + vec2(0.0, e)).rg;
+            vec2 tyn = texture2D(uTrail, tuv - vec2(0.0, e)).rg;
+            vec2 grad = vec2(trailHeightVal(txp) - trailHeightVal(txn),
+                             trailHeightVal(typ) - trailHeightVal(tyn)) / w;
             slope += clamp(grad, -1.6, 1.6) * m;
-            packed_ = smoothstep(0.0, 0.12, texture2D(uTrail, tuv).r) * m;
+            packed_ = smoothstep(0.0, 0.12, (txp.r + txn.r + typ.r + tyn.r) * 0.25) * m;
           }
           normal = normalize(normal + (viewMatrix * vec4(-slope.x, 0.0, -slope.y, 0.0)).xyz);
           diffuseColor.rgb *= mix(vec3(1.0), vec3(0.8, 0.875, 0.985), packed_);

@@ -35,6 +35,8 @@ export interface Hooks {
   onPick(at: { x: number; y: number; canStack: boolean } | null): void;
   onDropSpots(spots: { x: number; y: number; on: boolean }[]): void;
   onToast(text: string): void;
+  /** Return true if a floating UI panel handled Escape. */
+  onEscape?(): boolean;
 }
 
 interface Held {
@@ -64,6 +66,7 @@ interface Press {
   y: number;
   moved: boolean;
   kind: 'orbit' | 'roll' | 'snowman' | 'carry' | 'tray' | 'none';
+  button?: number;
   stack?: Stack;
   onTop?: boolean;
   restore?: string;
@@ -81,6 +84,12 @@ const UNDO_LIMIT = 60;
 const calmMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const v1 = new THREE.Vector3();
 const v2 = new THREE.Vector3();
+const v3 = new THREE.Vector3();
+const pickSphere = new THREE.Sphere();
+const tmpColor = new THREE.Color();
+const smokeColor = new THREE.Color();
+const magicSparkleColor = new THREE.Color('#ffd98a');
+const swirlColors = ['#ffd27a', '#8fe6ff', '#ffa3cb'].map((c) => new THREE.Color(c).multiplyScalar(2));
 
 /** How the field is framed while rolling and stacking. */
 const FIELD_VIEW = { fov: 50, pitch: 0.155, shift: -0.14 };
@@ -111,6 +120,7 @@ export class Game {
   private scenery = new Scenery();
   private snowfall = new Snowfall();
   private snowDust = new Particles(900, 0.9, false);
+  private smoke = new Particles(40, 0.9, false);
   private magic = new Particles(700, 0.2, true);
   private friends: Friend[] = [];
   private lives = new Map<Stack, Life>();
@@ -134,6 +144,8 @@ export class Game {
   private magicGlow = 0;
   private flash = 0;
   private time = 0;
+  private lastDt = 1 / 60;
+  private lastFov = 0;
   private frame = 0;
   private clock = performance.now();
   private shadowsDirty = true;
@@ -166,7 +178,7 @@ export class Game {
     const ground = new THREE.Mesh(buildTerrainGeometry(), makeGroundMaterial(this.trail.texture));
     ground.receiveShadow = true;
     ground.matrixAutoUpdate = false;
-    this.scene.add(ground, this.scenery.group, this.snowfall.points, this.snowDust.points, this.magic.points);
+    this.scene.add(ground, this.scenery.group, this.snowfall.points, this.snowDust.points, this.smoke.points, this.magic.points);
     for (let i = 0; i < 2; i++) {
       const l = new THREE.PointLight('#ffb765', 0, 9, 1.8);
       this.lampPool.push(l);
@@ -215,6 +227,7 @@ export class Game {
     this.stacks = [];
     this.friends = [];
     this.lives.clear();
+    this.lastSeen.clear();
     this.hoverBall = null;
     this.hoverDeco = null;
     for (const d of data.stacks) this.addStack(Stack.fromData(d));
@@ -236,6 +249,7 @@ export class Game {
   private dropStack(s: Stack): void {
     this.stacks = this.stacks.filter((x) => x !== s);
     this.lives.delete(s);
+    this.lastSeen.delete(s);
     this.hoverBall = null;
     if (this.bubbleStack === s) this.hushBubble();
   }
@@ -282,12 +296,17 @@ export class Game {
 
   private changed(): void {
     this.shadowsDirty = true;
-    clearTimeout(this.saveTimer);
-    this.saveTimer = window.setTimeout(() => saveField(this.serialize()), 400);
+    this.saveSoon();
     this.hooks.onState();
   }
 
+  saveSoon(): void {
+    clearTimeout(this.saveTimer);
+    this.saveTimer = window.setTimeout(() => saveField(this.serialize()), 400);
+  }
+
   saveNow(): void {
+    clearTimeout(this.saveTimer);
     saveField(this.serialize());
     saveSettings(this.settings);
   }
@@ -431,6 +450,7 @@ export class Game {
       this.say(s, s.name ? t("Hello! I'm {name}!", { name: s.name }) : t("Hello! I'm alive!"), 3);
     }
     if (e === 'done' && this.mode === 'waking') {
+      this.lastSeen.delete(s);
       this.setMode('meet');
       this.rig.yaw = s.facing + 0.15;
       this.frameSnowman(s, false);
@@ -493,7 +513,6 @@ export class Game {
   private clearGhost(): void {
     this.ghost.decos.forEach((d) => d.dispose());
     this.ghost = { key: '', decos: [], plan: null };
-    this.shadowsDirty = true;
   }
 
   private updateGhost(): void {
@@ -507,11 +526,18 @@ export class Game {
     const { def } = tool;
     let ballHit: { index: number; dir: THREE.Vector3; distance: number } | null = null;
     if (def.on !== 'ground') {
-      const hits = this.raycaster.intersectObjects(target.balls.map((b) => b.mesh), false);
-      if (hits.length) {
-        const index = target.balls.findIndex((b) => b.mesh === hits[0].object);
-        const dir = target.balls[index].mount.worldToLocal(hits[0].point.clone()).normalize();
-        ballHit = { index, dir, distance: hits[0].distance };
+      // Analytical ray-sphere intersection against the target snowman's balls.
+      for (let index = 0; index < target.balls.length; index++) {
+        const b = target.balls[index];
+        b.pivot.getWorldPosition(pickSphere.center);
+        pickSphere.radius = b.radius * 1.04;
+        const hit = ray.intersectSphere(pickSphere, v1);
+        if (!hit) continue;
+        const distance = hit.distanceTo(ray.origin);
+        if (!ballHit || distance < ballHit.distance) {
+          const dir = b.mount.worldToLocal(v2.copy(hit)).normalize().clone();
+          ballHit = { index, dir, distance };
+        }
       }
     }
     const plans: { ball: number; data: DecoData }[] = [];
@@ -526,7 +552,8 @@ export class Game {
       if (other) plans.push({ ball: home, data: placeOnBall(target, tool, home, other, wantsFlip(other)) });
     } else if (def.on !== 'ball') {
       const p = raycastTerrain(ray, v1, 40);
-      if (p && Math.hypot(p.x, p.z) < FIELD_RADIUS && !this.stacks.some((s) => Math.hypot(p.x - s.x, p.z - s.z) < s.base.radius * 0.85)) {
+      const clearance = 0.35 * tool.size;
+      if (p && Math.hypot(p.x, p.z) < FIELD_RADIUS && !this.stacks.some((s) => Math.hypot(p.x - s.x, p.z - s.z) < s.base.radius + clearance)) {
         ground = { item: def.id, color: tool.color, x: p.x, z: p.z, yaw: this.towardsCamera(p) + tool.roll, s: tool.size / groundSize(def, 1) };
       }
     }
@@ -534,8 +561,14 @@ export class Game {
     if (key !== this.ghost.key) {
       this.clearGhost();
       this.ghost.key = key;
+      const noShadow = (d: Deco) => {
+        d.outer.traverse((o) => {
+          if (o instanceof THREE.Mesh) o.castShadow = false;
+        });
+        return d;
+      };
       if (ground) {
-        const deco = new Deco({ item: def.id, color: tool.color, p: [0, 0, 0], q: [0, 0, 0, 1], s: 1 }, demoContext(tool.color));
+        const deco = noShadow(new Deco({ item: def.id, color: tool.color, p: [0, 0, 0], q: [0, 0, 0, 1], s: 1 }, demoContext(tool.color)));
         this.scene.add(deco.outer);
         this.ghost.decos = [deco];
       } else {
@@ -543,7 +576,7 @@ export class Game {
           const ctx = target.context(p.ball, p.data);
           // While it follows the pointer, assume a perfectly round ball; the real fit happens on placing.
           const round = (target.balls[p.ball].radius * 1.025) / p.data.s;
-          const deco = new Deco(p.data, def.placement === 'centre' ? { ...ctx, surface: () => round } : ctx);
+          const deco = noShadow(new Deco(p.data, def.placement === 'centre' ? { ...ctx, surface: () => round } : ctx));
           target.balls[p.ball].mount.add(deco.outer);
           return deco;
         });
@@ -566,7 +599,6 @@ export class Game {
     }
     const pulse = 1 + 0.025 * Math.sin(this.time * 6);
     this.ghost.decos.forEach((d) => d.inner.scale.setScalar(pulse));
-    this.shadowsDirty = true;
   }
 
   private towardsCamera(p: { x: number; z: number }): number {
@@ -652,13 +684,13 @@ export class Game {
   /** The nearest ball under the pointer, ignoring the one in hand. */
   private pickBall(): { stack: Stack; index: number; distance: number } | null {
     let best: { stack: Stack; index: number; distance: number } | null = null;
-    const sphere = new THREE.Sphere();
     for (const stack of this.stacks) {
       if (stack === this.held?.stack) continue;
       stack.balls.forEach((b, index) => {
-        b.pivot.getWorldPosition(sphere.center);
-        sphere.radius = b.radius * 1.01;
-        const hit = this.raycaster.ray.intersectSphere(sphere, v1);
+        b.pivot.getWorldPosition(pickSphere.center);
+        // Slightly larger than 1 so clicking protruding snow bumps never falls through to the ground.
+        pickSphere.radius = b.radius * 1.07;
+        const hit = this.raycaster.ray.intersectSphere(pickSphere, v1);
         if (!hit) return;
         const distance = hit.distanceTo(this.raycaster.ray.origin);
         if (!best || distance < best.distance) best = { stack, index, distance };
@@ -672,13 +704,30 @@ export class Game {
     this.target?.balls.forEach((b) => b.decos.forEach((d) => objects.push(d.outer)));
     const balls = this.target?.balls.map((b) => b.mesh) ?? [];
     const hit = this.raycaster.intersectObjects([...objects, ...balls], true)[0];
-    if (!hit) return null;
-    let o: THREE.Object3D | null = hit.object;
-    while (o && !o.userData.deco) o = o.parent;
-    if (!o) return null;
-    const deco = o.userData.deco as Deco;
-    const friend = this.friends.find((f) => f.deco === deco) ?? null;
-    return { deco, stack: friend ? null : this.target, friend, distance: hit.distance };
+    if (hit) {
+      let o: THREE.Object3D | null = hit.object;
+      while (o && !o.userData.deco) o = o.parent;
+      if (o) {
+        const deco = o.userData.deco as Deco;
+        const friend = this.friends.find((f) => f.deco === deco) ?? null;
+        return { deco, stack: friend ? null : this.target, friend, distance: hit.distance };
+      }
+      // Small surface items (buttons, coal eyes) are easy to miss by a few pixels: allow a gentle margin on the hit ball.
+      if (this.target) {
+        const ball = this.target.balls.find((b) => b.mesh === hit.object);
+        if (ball) {
+          let best: { deco: Deco; dist: number } | null = null;
+          for (const d of ball.decos) {
+            if (d.def.placement !== 'surface') continue;
+            d.outer.getWorldPosition(v1);
+            const dist = v1.distanceTo(hit.point);
+            if (dist < 0.14 && (!best || dist < best.dist)) best = { deco: d, dist };
+          }
+          if (best) return { deco: best.deco, stack: this.target, friend: null, distance: hit.distance };
+        }
+      }
+    }
+    return null;
   }
 
   private onDown(e: PointerEvent): void {
@@ -688,7 +737,7 @@ export class Game {
     const at = { x: e.clientX, y: e.clientY, moved: false };
     (document.activeElement as HTMLElement | null)?.blur?.();
     if (e.button !== 0 || (e.shiftKey && !this.tool)) {
-      this.press = { ...at, kind: 'orbit' };
+      this.press = { ...at, kind: 'orbit', button: e.button };
       return;
     }
     if (this.mode === 'build') {
@@ -771,7 +820,8 @@ export class Game {
     this.aim(e);
     const p = this.press;
     if (!p) return;
-    if (!p.moved && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 6) {
+    const moveThreshold = p.button === 2 ? 12 : 6;
+    if (!p.moved && Math.hypot(e.clientX - p.x, e.clientY - p.y) > moveThreshold) {
       p.moved = true;
       if (p.kind === 'snowman' && p.stack) {
         if (p.onTop && !p.stack.decorated) {
@@ -877,13 +927,15 @@ export class Game {
   /** Right-click or Delete: take off a decoration, or crumble a loose snowball. */
   private quickRemove(): void {
     if (this.mode === 'decorate') {
-      if (this.tool) return this.setTool(null);
       const hit = this.pickDeco();
-      if (!hit) return;
-      this.remember();
-      this.removeDeco(hit);
-      this.sound.remove();
-      this.changed();
+      if (hit) {
+        this.remember();
+        this.removeDeco(hit);
+        this.sound.remove();
+        this.changed();
+        return;
+      }
+      if (this.tool) this.setTool(null);
     } else if (this.mode === 'build') {
       const pick = this.pickBall();
       const friend = this.pickDeco();
@@ -935,6 +987,7 @@ export class Game {
       else if (!this.press) this.quickRemove();
     }
     if (k === 'escape') {
+      if (this.hooks.onEscape?.()) return;
       this.picked = null;
       if (this.press?.kind === 'carry') this.cancelPress();
       else if (this.tool) this.setTool(null);
@@ -1035,7 +1088,6 @@ export class Game {
    */
   private findOver(held: Held, near: boolean): { stack: Stack; verdict: StackVerdict | 'decorated' } | null {
     const ray = this.raycaster.ray;
-    const sphere = new THREE.Sphere();
     const found = (reach: (s: Stack) => boolean): Stack | null => {
       let best: Stack | null = null;
       let bestD = Infinity;
@@ -1049,9 +1101,9 @@ export class Game {
       return best;
     };
     const touches = (s: Stack, y: number, r: number) => {
-      sphere.center.set(s.x, s.groundY + y, s.z);
-      sphere.radius = r;
-      return ray.intersectsSphere(sphere);
+      pickSphere.center.set(s.x, s.groundY + y, s.z);
+      pickSphere.radius = r;
+      return ray.intersectsSphere(pickSphere);
     };
     const at = found((s) => s.balls.some((b, i) => touches(s, s.centreY(i), b.radius * (b === s.top ? 1.08 : 0.95))));
     const above = () =>
@@ -1377,11 +1429,18 @@ export class Game {
     this.post.setSize(w * dpr * k, h * dpr * k, level.samples);
     this.atmosphere.setShadowSize(level.shadow);
     this.snowfall.density = level.flakes;
-    const scale = (h * dpr * k) / (2 * Math.tan((this.rig.camera.fov * Math.PI) / 360));
+    this.updateParticleScale();
+    this.shadowsDirty = true;
+  }
+
+  private updateParticleScale(): void {
+    const fov = this.rig.camera.fov;
+    this.lastFov = fov;
+    const scale = this.post.height / (2 * Math.tan((fov * Math.PI) / 360));
     this.snowfall.uniforms.uScale.value = scale;
     this.snowDust.uniforms.uScale.value = scale;
+    this.smoke.uniforms.uScale.value = scale;
     this.magic.uniforms.uScale.value = scale;
-    this.shadowsDirty = true;
   }
 
   private updateHover(): void {
@@ -1431,14 +1490,15 @@ export class Game {
     let moving = false;
     for (const [s, life] of this.lives) {
       if (!life.active || (this.mode === 'decorate' && s === this.target)) continue;
-      moving = true;
       let gaze: THREE.Vector3 | null = null;
       if (this.pointerInside && this.mode !== 'title') {
         const d = Math.hypot(cam.x - s.x, cam.y - s.groundY - s.height * 0.8, cam.z - s.z);
-        gaze = this.raycaster.ray.at(d * 0.72, new THREE.Vector3());
-      } else gaze = v2.copy(cam).clone();
+        gaze = this.raycaster.ray.at(d * 0.72, v3);
+      } else gaze = v3.copy(cam);
       life.update(dt, { ...base, gaze });
+      if (life.activeMotion) moving = true;
       if (life.waking) this.swirl(s, dt);
+      else if (this.lastSeen.has(s)) this.lastSeen.delete(s);
     }
     // Friends bob along to the music and hop about now and then
     this.friends.forEach((f) => {
@@ -1451,7 +1511,7 @@ export class Game {
         f.deco.inner.scale.set(1 - beat * 0.04 + 0.02, 0.97 + beat * 0.08, 1 - beat * 0.04 + 0.02);
         f.deco.inner.rotation.y = 0.25 * Math.sin(t * 0.8) + (this.dancing ? 0.3 * Math.sin((base.beatIndex + base.beat) * Math.PI) : 0);
         f.deco.inner.rotation.z = this.dancing ? 0.12 * Math.sin((base.beatIndex + base.beat) * Math.PI) : 0;
-        if (beat > 0.01) moving = true;
+        if (beat > 0.02) moving = true;
       }
     });
     if (moving && this.frame % 2 === 0) this.shadowsDirty = true;
@@ -1468,7 +1528,6 @@ export class Game {
     }
     if (phase < 2.1) {
       this.magicGlow = Math.max(this.magicGlow, phase * 0.45);
-      const colors = ['#ffd27a', '#8fe6ff', '#ffa3cb'];
       for (let i = 0; i < 3; i++) {
         for (let n = 0; n < 2; n++) {
           const f = phase / 2.1;
@@ -1476,7 +1535,7 @@ export class Game {
           const rad = s.base.radius * lerp(1.75, 0.75, f) + 0.1;
           this.magic.emit(1, {
             x: s.x + Math.cos(a) * rad, y: s.groundY + 0.1 + f * s.height * 1.08, z: s.z + Math.sin(a) * rad,
-            spread: 0.16, jitter: 0.025, vy: 0.12, size: 0.1, life: 1.1, gravity: 0.25, color: new THREE.Color(colors[i]).multiplyScalar(2),
+            spread: 0.16, jitter: 0.025, vy: 0.12, size: 0.1, life: 1.1, gravity: 0.25, color: swirlColors[i],
           });
         }
       }
@@ -1492,6 +1551,7 @@ export class Game {
   }
 
   step(dt: number): void {
+    this.lastDt = dt;
     this.time += dt;
     this.frame++;
     snowUniforms.uTime.value = this.time;
@@ -1504,6 +1564,7 @@ export class Game {
     if (this.mode === 'waking') this.rig.yaw += dt * 0.12;
     this.updateKeys(dt);
     this.rig.update(dt, this.size.w / this.size.h);
+    if (Math.abs(this.rig.camera.fov - this.lastFov) > 0.05) this.updateParticleScale();
     this.raycaster.setFromCamera(this.pointer, this.rig.camera);
     this.updateHeld(dt);
     this.updateLives(dt);
@@ -1527,24 +1588,25 @@ export class Game {
     if (this.atmosphere.update(dt, this.rig.target, this.rig.viewDistance * 1.35)) this.shadowsDirty = true;
     this.scenery.update(this.time, this.atmosphere.lamps, this.atmosphere.haze);
     this.dustTint.copy(this.atmosphere.hemi.color).multiplyScalar(this.atmosphere.hemi.intensity * 0.5);
-    this.dustTint.add(new THREE.Color().copy(this.atmosphere.sun.color).multiplyScalar(this.atmosphere.sun.intensity * 0.24));
+    this.dustTint.add(tmpColor.copy(this.atmosphere.sun.color).multiplyScalar(this.atmosphere.sun.intensity * 0.24));
     this.snowfall.update(this.dustTint);
 
     this.smokeDebt += dt * 5;
     while (this.smokeDebt > 1) {
       this.smokeDebt -= 1;
       const c = this.scenery.chimney;
-      const color = this.dustTint.clone().multiplyScalar(0.62);
-      this.snowDust.emit(1, { x: c.x, y: c.y, z: c.z, vx: 0.28, vy: 0.75, vz: 0.05, spread: 0.12, jitter: 0.1, size: 0.62, life: 4.2, gravity: -0.03, drag: 0.15, color });
+      smokeColor.copy(this.dustTint).multiplyScalar(0.62);
+      this.smoke.emit(1, { x: c.x, y: c.y, z: c.z, vx: 0.28, vy: 0.75, vz: 0.05, spread: 0.12, jitter: 0.1, size: 0.62, life: 4.2, gravity: -0.03, drag: 0.15, color: smokeColor });
     }
     if (this.dancing && this.atmosphere.night > 0.2 && Math.random() < dt * 14) {
       for (const s of this.stacks) {
         if (!s.awake) continue;
         const a = Math.random() * 7;
-        this.magic.emit(1, { x: s.x + Math.cos(a) * 1.2, y: s.groundY + Math.random() * s.height, z: s.z + Math.sin(a) * 1.2, vy: 0.4, spread: 0.1, size: 0.07, life: 1.8, color: new THREE.Color('#ffd98a') });
+        this.magic.emit(1, { x: s.x + Math.cos(a) * 1.2, y: s.groundY + Math.random() * s.height, z: s.z + Math.sin(a) * 1.2, vy: 0.4, spread: 0.1, size: 0.07, life: 1.8, color: magicSparkleColor });
       }
     }
     this.snowDust.update(dt);
+    this.smoke.update(dt);
     this.magic.update(dt);
     this.updateLamps(dt);
 
@@ -1597,7 +1659,7 @@ export class Game {
 
   draw(target: THREE.WebGLRenderTarget | null = null): void {
     this.renderer.info.reset();
-    this.trail.render(this.renderer, target ? 0 : 1 / 60, this.settings.snowfall);
+    this.trail.render(this.renderer, target ? 0 : this.lastDt, this.settings.snowfall);
     this.atmosphere.sky.prepare(this.renderer, this.rig.camera, this.post.width, this.post.height);
     if (this.shadowsDirty) {
       this.renderer.shadowMap.needsUpdate = true;
@@ -1618,7 +1680,7 @@ export class Game {
     cam.updateProjectionMatrix();
     const flakes = this.snowfall.uniforms.uScale.value;
     const scale = height / (2 * Math.tan((cam.fov * Math.PI) / 360));
-    for (const u of [this.snowfall.uniforms, this.snowDust.uniforms, this.magic.uniforms]) u.uScale.value = scale;
+    for (const u of [this.snowfall.uniforms, this.snowDust.uniforms, this.smoke.uniforms, this.magic.uniforms]) u.uScale.value = scale;
     this.post.setSize(width, height, 4);
     const canvas = document.createElement('canvas');
     canvas.width = width;
@@ -1634,11 +1696,12 @@ export class Game {
       canvas.getContext('2d')!.putImageData(image, 0, 0);
     } finally {
       rt.dispose();
+      this.ghost.decos.forEach((d) => (d.outer.visible = true));
       cam.fov = old.fov;
       cam.aspect = old.aspect;
       if (old.view) cam.setViewOffset(old.view.fullWidth, old.view.fullHeight, old.view.offsetX, old.view.offsetY, old.view.width, old.view.height);
       cam.updateProjectionMatrix();
-      for (const u of [this.snowfall.uniforms, this.snowDust.uniforms, this.magic.uniforms]) u.uScale.value = flakes;
+      for (const u of [this.snowfall.uniforms, this.snowDust.uniforms, this.smoke.uniforms, this.magic.uniforms]) u.uScale.value = flakes;
       this.resize();
       this.quality.pause(1.5);
     }

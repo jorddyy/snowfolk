@@ -52,12 +52,18 @@ export class Sound {
   private barTime = 0;
   private tune: Tune = SILENT_NIGHT;
   private danceStart = 0;
+  private muteTimer = 0;
+  private onVisibility = () => {
+    if (!this.ctx) return;
+    if (document.hidden || this.muted) void this.ctx.suspend();
+    else void this.ctx.resume();
+  };
   muted = false;
 
   /** Must be called from a click or key press, or the browser stays silent. */
   start(): void {
     if (this.ctx) {
-      void this.ctx.resume();
+      if (!this.muted) void this.ctx.resume();
       return;
     }
     let ctx: AudioContext;
@@ -76,7 +82,7 @@ export class Sound {
     const data = this.noise.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
 
-    const tail = ctx.createBuffer(2, ctx.sampleRate * 2.4, ctx.sampleRate);
+    const tail = ctx.createBuffer(2, Math.floor(ctx.sampleRate * 1.5), ctx.sampleRate);
     for (let ch = 0; ch < 2; ch++) {
       const d = tail.getChannelData(ch);
       for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 3.2;
@@ -122,15 +128,23 @@ export class Sound {
     this.queueTime = ctx.currentTime + 1.2;
     this.barTime = this.queueTime;
     this.timer = window.setInterval(() => this.schedule(), 120);
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden) void ctx.suspend();
-      else void ctx.resume();
-    });
+    document.addEventListener('visibilitychange', this.onVisibility);
+    if (this.muted) void ctx.suspend();
   }
 
   setMuted(m: boolean): void {
     this.muted = m;
-    if (this.ctx) this.master.gain.setTargetAtTime(m ? 0 : 0.8, this.ctx.currentTime, 0.08);
+    clearTimeout(this.muteTimer);
+    if (!this.ctx) return;
+    if (m) {
+      this.master.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
+      this.muteTimer = window.setTimeout(() => {
+        if (this.muted && this.ctx?.state === 'running') void this.ctx.suspend();
+      }, 180);
+    } else {
+      if (!document.hidden) void this.ctx.resume();
+      this.master.gain.setTargetAtTime(0.8, this.ctx.currentTime, 0.08);
+    }
   }
 
   // ───────────── Music box
@@ -316,6 +330,8 @@ export class Sound {
 
   dispose(): void {
     clearInterval(this.timer);
+    clearTimeout(this.muteTimer);
+    document.removeEventListener('visibilitychange', this.onVisibility);
     void this.ctx?.close();
   }
 }

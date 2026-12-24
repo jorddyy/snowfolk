@@ -17,14 +17,21 @@ export class Post {
   private up: THREE.ShaderMaterial;
   private final: THREE.ShaderMaterial;
   private packedFloat: boolean;
+  private floatFallback: boolean;
   private samples = 4;
   bloomStrength = 0.6;
 
   constructor(private renderer: THREE.WebGLRenderer) {
     const gl = renderer.getContext() as WebGL2RenderingContext;
+    // Request float colour-buffer support before querying R11F_G11F_B10F MSAA counts.
+    const hasFloat = !!gl.getExtension('EXT_color_buffer_float');
+    const hasHalfFloat = hasFloat || !!gl.getExtension('EXT_color_buffer_half_float');
     // Half the memory traffic of RGBA16F, when the driver can also antialias it.
-    const counts = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.R11F_G11F_B10F, gl.SAMPLES) as Int32Array | null;
+    const counts = hasFloat
+      ? (gl.getInternalformatParameter(gl.RENDERBUFFER, gl.R11F_G11F_B10F, gl.SAMPLES) as Int32Array | null)
+      : null;
     this.packedFloat = !!counts && counts.length > 0 && counts[0] >= 4;
+    this.floatFallback = hasHalfFloat;
     this.sceneRT = this.makeSceneTarget(4, 4);
     const common = { vertexShader: VERT, depthTest: false, depthWrite: false };
     this.down = new THREE.ShaderMaterial({
@@ -117,7 +124,7 @@ export class Post {
   private makeSceneTarget(w: number, h: number): THREE.WebGLRenderTarget {
     return new THREE.WebGLRenderTarget(w, h, {
       samples: this.samples,
-      type: this.packedFloat ? THREE.UnsignedInt101111Type : THREE.HalfFloatType,
+      type: this.packedFloat ? THREE.UnsignedInt101111Type : this.floatFallback ? THREE.HalfFloatType : THREE.UnsignedByteType,
       format: this.packedFloat ? THREE.RGBFormat : THREE.RGBAFormat,
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
@@ -127,7 +134,7 @@ export class Post {
   setSize(width: number, height: number, samples: number): void {
     const w = Math.max(16, Math.round(width));
     const h = Math.max(16, Math.round(height));
-    if (this.sceneRT.width === w && this.sceneRT.height === h && this.samples === samples) return;
+    if (this.sceneRT.width === w && this.sceneRT.height === h && this.samples === samples && this.mips.length === LEVELS) return;
     this.samples = samples;
     this.sceneRT.dispose();
     this.sceneRT = this.makeSceneTarget(w, h);
@@ -135,7 +142,8 @@ export class Post {
     this.mips = Array.from({ length: LEVELS }, (_, i) => {
       const d = 2 ** (i + 2);
       return new THREE.WebGLRenderTarget(Math.max(2, Math.round(w / d)), Math.max(2, Math.round(h / d)), {
-        type: THREE.HalfFloatType,
+        type: this.packedFloat ? THREE.UnsignedInt101111Type : this.floatFallback ? THREE.HalfFloatType : THREE.UnsignedByteType,
+        format: this.packedFloat ? THREE.RGBFormat : THREE.RGBAFormat,
         depthBuffer: false,
         minFilter: THREE.LinearFilter,
         magFilter: THREE.LinearFilter,

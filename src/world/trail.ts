@@ -27,7 +27,7 @@ export class Trail {
   constructor(size = 1024) {
     this.rt = new THREE.WebGLRenderTarget(size, size, {
       type: THREE.HalfFloatType,
-      format: THREE.RGBAFormat,
+      format: THREE.RGFormat,
       depthBuffer: false,
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,

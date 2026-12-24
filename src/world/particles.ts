@@ -28,6 +28,7 @@ export class Particles {
   private baseSize: Float32Array;
   private next = 0;
   private alive = 0;
+  private colorDirty = false;
 
   constructor(
     private max: number,
@@ -77,18 +78,39 @@ export class Particles {
   emit(count: number, o: EmitOptions): void {
     const spread = o.spread ?? 0;
     const jitter = o.jitter ?? 0;
+    const vx = o.vx ?? 0;
+    const vy = o.vy ?? 0;
+    const vz = o.vz ?? 0;
+    const c = o.color;
+    const cr = c ? c.r : 1;
+    const cg = c ? c.g : 1;
+    const cb = c ? c.b : 1;
+    const size = o.size ?? 0.08;
+    const baseLife = o.life ?? 1;
+    const gravity = o.gravity ?? 0;
+    const drag = o.drag ?? 0;
     for (let n = 0; n < count; n++) {
       const i = this.next;
       this.next = (this.next + 1) % this.max;
-      const r = () => Math.random() * 2 - 1;
-      this.pos.set([o.x + r() * jitter, o.y + r() * jitter, o.z + r() * jitter], i * 3);
-      this.vel.set([(o.vx ?? 0) + r() * spread, (o.vy ?? 0) + r() * spread, (o.vz ?? 0) + r() * spread], i * 3);
-      const c = o.color;
-      this.col.set(c ? [c.r, c.g, c.b] : [1, 1, 1], i * 3);
-      this.baseSize[i] = (o.size ?? 0.08) * (0.6 + Math.random() * 0.8);
-      const life = (o.life ?? 1) * (0.6 + Math.random() * 0.8);
-      this.life.set([life, life, o.gravity ?? 0, o.drag ?? 0], i * 4);
+      const p = i * 3;
+      this.pos[p] = o.x + (Math.random() * 2 - 1) * jitter;
+      this.pos[p + 1] = o.y + (Math.random() * 2 - 1) * jitter;
+      this.pos[p + 2] = o.z + (Math.random() * 2 - 1) * jitter;
+      this.vel[p] = vx + (Math.random() * 2 - 1) * spread;
+      this.vel[p + 1] = vy + (Math.random() * 2 - 1) * spread;
+      this.vel[p + 2] = vz + (Math.random() * 2 - 1) * spread;
+      this.col[p] = cr;
+      this.col[p + 1] = cg;
+      this.col[p + 2] = cb;
+      this.baseSize[i] = size * (0.6 + Math.random() * 0.8);
+      const life = baseLife * (0.6 + Math.random() * 0.8);
+      const l = i * 4;
+      this.life[l] = life;
+      this.life[l + 1] = life;
+      this.life[l + 2] = gravity;
+      this.life[l + 3] = drag;
     }
+    this.colorDirty = true;
     this.alive = Math.max(this.alive, 1);
   }
 
@@ -118,6 +140,12 @@ export class Particles {
     }
     this.alive = alive;
     this.points.visible = alive > 0;
-    for (const name of ['position', 'aColor', 'aInfo']) this.points.geometry.attributes[name].needsUpdate = true;
+    const attrs = this.points.geometry.attributes;
+    attrs.position.needsUpdate = true;
+    attrs.aInfo.needsUpdate = true;
+    if (this.colorDirty) {
+      attrs.aColor.needsUpdate = true;
+      this.colorDirty = false;
+    }
   }
 }

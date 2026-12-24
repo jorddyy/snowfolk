@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { at, lumpy } from '../core/geo';
 import { noise3, uid } from '../core/math';
 import { makeSnowMaterial } from '../world/snowMaterial';
@@ -11,7 +12,11 @@ const bumps = (x: number, y: number, z: number, seed: number) =>
   1 + (noise3(x * 2.1 + seed, y * 2.1, z * 2.1) - 0.5) * 0.085 + (noise3(x * 6 + seed, y * 6, z * 6) - 0.5) * 0.03;
 
 const ballGeometries = Array.from({ length: VARIANTS }, (_, k) => {
-  const g = lumpy(new THREE.IcosahedronGeometry(1, 22), 0, 1);
+  const base = new THREE.IcosahedronGeometry(1, 12);
+  base.deleteAttribute('uv');
+  base.deleteAttribute('normal');
+  const g = mergeVertices(base, 1e-4);
+  base.dispose();
   const p = g.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < p.count; i++) {
     const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
@@ -92,7 +97,7 @@ export class Ball {
   /** Decorations live here; it does not spin with the ball's surface. */
   readonly mount = new THREE.Group();
   readonly decos: Deco[] = [];
-  readonly material = makeSnowMaterial({ hover: true });
+  readonly material = makeSnowMaterial();
   private collar: THREE.Mesh | null = null;
   radius: number;
 

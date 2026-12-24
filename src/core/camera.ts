@@ -22,6 +22,7 @@ export class CameraRig {
   fov = 42;
   speed = 6;
   private now = { yaw: 0, pitch: 0.3, distance: 12, shift: 0, fov: 42, target: new THREE.Vector3() };
+  private dir = new THREE.Vector3();
   private shownShift = 0;
 
   snap(): void {
@@ -79,7 +80,7 @@ export class CameraRig {
     const height = Math.max(n.pitch, LOWEST);
     const cp = Math.cos(height);
     const p = this.camera.position;
-    const dir = new THREE.Vector3(Math.sin(n.yaw) * cp, Math.sin(height), Math.cos(n.yaw) * cp);
+    const dir = this.dir.set(Math.sin(n.yaw) * cp, Math.sin(height), Math.cos(n.yaw) * cp);
     // Pull in rather than fly through the forest around the field.
     let dist = n.distance;
     const reach = (d: number) => Math.hypot(n.target.x + dir.x * d, n.target.z + dir.z * d);

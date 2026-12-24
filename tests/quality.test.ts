@@ -45,4 +45,16 @@ describe('automatic quality', () => {
     for (let i = 0; i < 500; i++) g.tick(0.05);
     expect(g.level).toBe(1);
   });
+  it('handles null GPU queries safely during context loss', () => {
+    const lostGl = {
+      getExtension: () => ({ TIME_ELAPSED_EXT: 1, GPU_DISJOINT_EXT: 2 }),
+      createQuery: () => null,
+    } as unknown as WebGL2RenderingContext;
+    const g = new QualityGovernor(lostGl, 'auto', 2, () => {});
+    let drew = false;
+    g.measure(() => {
+      drew = true;
+    });
+    expect(drew).toBe(true);
+  });
 });

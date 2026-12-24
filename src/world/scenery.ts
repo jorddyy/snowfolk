@@ -16,6 +16,8 @@ export const bulbMaterials = BULBS.map((c) => {
 });
 export const glowMaterial = new THREE.MeshBasicMaterial({ color: '#ffc36b' });
 const glowBase = new THREE.Color('#ffb257');
+const windowBase = new THREE.Color('#ffa646');
+const starBase = new THREE.Color('#ffd873');
 
 function pineGeometry(seed: number, layers: number, height: number, width: number, segs = 13): THREE.BufferGeometry {
   const r = rng(seed);
@@ -434,7 +436,7 @@ export class Scenery {
       }
     });
     this.mesh(wood.build(), matte);
-    this.mesh(snow.build(), new THREE.MeshLambertMaterial({ vertexColors: true }));
+    this.mesh(snow.build(), matte);
   }
 
   private lamp(x: number, z: number, matte: THREE.Material): void {
@@ -463,8 +465,8 @@ export class Scenery {
     for (const { light, power, flicker } of this.lights) {
       light.intensity = power * lamps * (1 + flicker * Math.sin(time * 7.3) * Math.sin(time * 3.1 + 1));
     }
-    this.windowMat.color.set('#ffa646').multiplyScalar(0.5 + lamps * 1.5);
-    this.starMat.color.set('#ffd873').multiplyScalar(0.8 + lamps * 1.7);
+    this.windowMat.color.copy(windowBase).multiplyScalar(0.5 + lamps * 1.5);
+    this.starMat.color.copy(starBase).multiplyScalar(0.8 + lamps * 1.7);
     glowMaterial.color.copy(glowBase).multiplyScalar(0.6 + lamps * 3);
     bulbMaterials.forEach((m, i) => {
       const twinkle = 0.55 + 0.45 * Math.sin(time * 1.9 + i * 1.7);
