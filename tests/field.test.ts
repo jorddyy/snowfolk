@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { demoContext, ITEMS } from '../src/game/items';
+import { demoContext, itemById, ITEMS } from '../src/game/items';
 import { mirrored, placeOnBall, type Tool } from '../src/game/placing';
 import { Ball, Stack } from '../src/game/stack';
 import { welcomeField } from '../src/game/welcome';
@@ -46,6 +46,15 @@ describe('items', () => {
     const back = mirrored(s, mirrored(s, dir)!)!;
     expect(back.distanceTo(dir)).toBeLessThan(1e-9);
     expect(mirrored(s, s.faceDir())).toBeNull();
+  });
+  it('mirrors around the nose when there is one', () => {
+    const s = snowman();
+    s.facing = 0;
+    const at = (a: number) => new THREE.Vector3(Math.sin(a), 0, Math.cos(a));
+    const def = itemById.get('carrot')!;
+    const top = s.balls.length - 1;
+    s.decorate(top, placeOnBall(s, { def, color: '#fff', roll: 0, size: 1 }, top, at(0.25)));
+    expect(mirrored(s, at(0.6))!.distanceTo(at(-0.1))).toBeLessThan(1e-6);
   });
 });
 

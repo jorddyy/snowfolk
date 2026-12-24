@@ -98,13 +98,29 @@ export function placeOnBall(stack: Stack, tool: Tool, index: number, dirIn: THRE
   };
 }
 
+/** Where the middle of the face is: at the nose if there is one, otherwise straight ahead. */
+export function frontAngle(stack: Stack): number {
+  for (const ball of [...stack.balls].reverse()) {
+    const nose = ball.decos.find((d) => d.def.role === 'nose');
+    if (!nose) continue;
+    const [x, , z] = nose.data.p;
+    const angle = Math.atan2(x, z);
+    if (Math.hypot(x, z) > 0.3 * ball.radius && Math.cos(angle - stack.facing) > 0.3) return angle;
+  }
+  return stack.facing;
+}
+
 /** The same direction on the other half of the snowman, or null when it lies on the middle line. */
 export function mirrored(stack: Stack, dir: THREE.Vector3): THREE.Vector3 | null {
-  const side = new THREE.Vector3(Math.cos(stack.facing), 0, -Math.sin(stack.facing));
+  const front = frontAngle(stack);
+  const side = new THREE.Vector3(Math.cos(front), 0, -Math.sin(front));
   const across = dir.dot(side);
   if (Math.abs(across) < 0.09) return null;
   return dir.clone().addScaledVector(side, -2 * across);
 }
 
 /** True when a direction is on the snowman's left half, seen from the front as the right side. */
-export const onPositiveSide = (stack: Stack, dir: THREE.Vector3) => dir.x * Math.cos(stack.facing) - dir.z * Math.sin(stack.facing) >= 0;
+export const onPositiveSide = (stack: Stack, dir: THREE.Vector3) => {
+  const front = frontAngle(stack);
+  return dir.x * Math.cos(front) - dir.z * Math.sin(front) >= 0;
+};

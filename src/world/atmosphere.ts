@@ -126,7 +126,7 @@ export class Atmosphere {
     this.night = smoothstep(0.6, 0.85, t);
     this.auroraShown = damp(this.auroraShown, this.auroraOn ? this.night : 0, 1.6, dt);
     u.uAurora.value = this.auroraShown;
-    u.uCloudAmount.value = lerp(0.85, 0.4, this.night);
+    u.uCloudAmount.value = lerp(0.9, 0.35, this.night);
 
     mix(this.sun.color, a.light, b.light, k);
     this.sun.intensity = num('power');

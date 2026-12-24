@@ -14,6 +14,7 @@ import { buildTerrainGeometry, FIELD_RADIUS, raycastTerrain, terrainHeight } fro
 import { Trail } from '../world/trail';
 import { demoContext, itemById, type ItemDef } from './items';
 import { Life, type WakeEvent } from './life';
+import { t } from '../i18n';
 import { randomLine, randomName } from './names';
 import { homeBall, mirrored, onPositiveSide, placeOnBall, type Tool } from './placing';
 import { canStack, growth, jointDistance, MAX_BALLS, MIN_RADIUS, sizeName, topSpeed } from './rules';
@@ -70,6 +71,11 @@ const UNDO_LIMIT = 60;
 const v1 = new THREE.Vector3();
 const v2 = new THREE.Vector3();
 
+/** How the field is framed while rolling and stacking. */
+const FIELD_VIEW = { fov: 50, pitch: 0.155, shift: -0.14 };
+/** How far the view can tilt up to the sky. */
+const LOOK_UP = -0.5;
+
 export class Game {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
@@ -83,7 +89,8 @@ export class Game {
   stacks: Stack[] = [];
   target: Stack | null = null;
   tool: Tool | null = null;
-  mirror = true;
+  /** Place left and right at once; off unless asked for, so every eye lands where you click. */
+  mirror = false;
   dancing = false;
 
   private trail: Trail;
@@ -155,7 +162,9 @@ export class Game {
     const saved = loadField();
     this.restore(saved.stacks.length || saved.ground.length ? saved : welcomeField());
 
-    this.rig.target.set(0.2, 1.75, -5.6);
+    // The snowman nearest to the front stands beside the title, whoever that is.
+    const host = this.stacks.filter((s) => s.isSnowman).sort((a, b) => b.z - a.z)[0];
+    this.rig.target.set((host?.x ?? 2.5) - 2.3, 1.75, (host?.z ?? -5.2) - 0.4);
     this.rig.yaw = -0.1;
     this.rig.pitch = 0.07;
     this.rig.distance = 9.5;
@@ -282,29 +291,34 @@ export class Game {
     this.setTool(null);
     this.rig.speed = 5;
     this.rig.shift = 0;
+    this.rig.fov = 42;
     this.rig.minDistance = 4;
     this.rig.maxDistance = 19;
-    this.rig.minPitch = 0.05;
+    this.rig.minPitch = LOOK_UP;
     this.hooks.onTag(null);
     if (mode === 'build') {
+      // Low and wide, with the field in the lower half, so the sky is always part of the view.
+      this.rig.fov = FIELD_VIEW.fov;
+      this.rig.shift = FIELD_VIEW.shift;
       this.target = null;
       if (prev === 'title') {
-        this.rig.target.set(0, 1.1, -2.5);
+        this.rig.target.set(0, 1.1, -1.7);
         this.rig.yaw = 0;
-        this.rig.pitch = 0.235;
+        this.rig.pitch = FIELD_VIEW.pitch;
         this.rig.distance = 13.5;
         this.rig.speed = 2.2;
       } else if (prev !== 'photo') {
         this.rig.target.y = 1.1;
-        this.rig.pitch = 0.235;
+        this.rig.pitch = FIELD_VIEW.pitch;
         this.rig.distance = 13;
       }
     }
     if (mode === 'photo') {
       this.rig.minDistance = 2;
-      this.rig.minPitch = -0.12;
       if (prev === 'build') {
         this.rig.pitch = Math.min(this.rig.pitch, 0.2);
+        this.rig.fov = FIELD_VIEW.fov;
+        this.rig.shift = FIELD_VIEW.shift;
         this.rig.target.y = 1.2;
       }
     }
@@ -316,11 +330,12 @@ export class Game {
 
   private frameSnowman(s: Stack, tray: boolean): void {
     this.rig.target.set(s.x, s.groundY + s.height * 0.5, s.z);
-    this.rig.distance = clamp(s.height * (tray ? 2.5 : 2.35), 3.4, 10);
+    this.rig.distance = clamp(s.height * (tray ? 2.6 : 2.75), 3.4, 11);
     this.rig.minDistance = 1.6;
     this.rig.maxDistance = 14;
-    this.rig.pitch = 0.13;
-    this.rig.shift = tray ? 0.115 : 0.06;
+    // Seen from low down, so the sky stands behind it.
+    this.rig.pitch = tray ? 0.075 : 0.05;
+    this.rig.shift = tray ? 0.1 : 0.02;
   }
 
   decorate(s: Stack): void {
@@ -381,7 +396,7 @@ export class Game {
     }
     if (e === 'hello') {
       this.sound.hello();
-      this.say(s, `Hello! I'm ${s.name || 'alive'}!`, 3);
+      this.say(s, s.name ? t("Hello! I'm {name}!", { name: s.name }) : t("Hello! I'm alive!"), 3);
     }
     if (e === 'done' && this.mode === 'waking') {
       this.setMode('meet');
@@ -709,7 +724,7 @@ export class Game {
           p.kind = 'roll';
         } else {
           p.kind = 'orbit';
-          if (p.stack.decorated && p.onTop) this.hooks.onToast('Take the decorations off first, then you can lift this ball.');
+          if (p.stack.decorated && p.onTop) this.hooks.onToast(t('Take the decorations off first, then you can lift this ball.'));
         }
       }
     }
@@ -945,7 +960,7 @@ export class Game {
     const s = h.stack;
     const over = h.rolled > 0.3 || !h.fresh ? this.findOver(h) : null;
     const next = over?.verdict === 'ok' ? over.stack : null;
-    h.blocked = over && !next ? (over.verdict === 'too-tall' ? `${MAX_BALLS} balls is the limit` : 'Too big to go on top') : null;
+    h.blocked = over && !next ? (over.verdict === 'too-tall' ? t('{n} balls is the limit', { n: MAX_BALLS }) : t('Too big to go on top')) : null;
     if (next !== h.over) {
       if (next) {
         this.sound.lift();
@@ -1021,7 +1036,7 @@ export class Game {
     v1.copy(s.root.position);
     v1.y += s.restHeight(h.ball.radius) + h.ball.radius * 1.15;
     const at = this.toScreen(v1);
-    const text = h.blocked ?? (h.over ? 'Let go to stack' : h.rolled < 0.25 && h.fresh ? 'Keep rolling' : sizeName(h.ball.radius));
+    const text = h.blocked ?? t(h.over ? 'Let go to stack' : h.rolled < 0.25 && h.fresh ? 'Keep rolling' : sizeName(h.ball.radius));
     this.hooks.onTag({ ...at, text, warn: !!h.blocked });
     this.shadowsDirty = true;
   }
@@ -1039,7 +1054,7 @@ export class Game {
     const s = this.held!.stack;
     // Only when the mouse is near the edge of the picture, and slowly enough to stay in control.
     const ex = Math.max(0, Math.abs(this.pointer.x) - 0.66);
-    const ey = Math.max(0, this.pointer.y - 0.42, -0.66 - this.pointer.y);
+    const ey = Math.max(0, this.pointer.y - 0.5, -0.86 - this.pointer.y);
     const dx = s.x - this.rig.target.x;
     const dz = s.z - this.rig.target.z;
     const dist = Math.hypot(dx, dz);
@@ -1071,7 +1086,7 @@ export class Game {
       this.puff(s.x, s.groundY + 0.1, s.z, 0.15, 10, 0.8);
       this.dropStack(s);
       s.dispose();
-      this.hooks.onToast('Keep the button down and drag to roll.');
+      this.hooks.onToast(t('Keep the button down and drag to roll.'));
       this.changed();
       return;
     } else {

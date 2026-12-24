@@ -3,6 +3,8 @@ import { angleDelta, clamp, damp, TAU } from './math';
 import { terrainHeight } from '../world/terrain';
 
 const LIMIT = 24.2;
+/** Below this angle the camera stays put, just above the snow, and tilts up to the sky instead. */
+const LOWEST = 0.05;
 
 /** An orbiting camera that eases towards its goal and never dips below the snow. */
 export class CameraRig {
@@ -15,13 +17,15 @@ export class CameraRig {
   shift = 0;
   minDistance = 4;
   maxDistance = 19;
-  minPitch = 0.05;
+  minPitch = LOWEST;
+  /** Vertical field of view in degrees. */
+  fov = 42;
   speed = 6;
-  private now = { yaw: 0, pitch: 0.3, distance: 12, shift: 0, target: new THREE.Vector3() };
+  private now = { yaw: 0, pitch: 0.3, distance: 12, shift: 0, fov: 42, target: new THREE.Vector3() };
   private shownShift = 0;
 
   snap(): void {
-    Object.assign(this.now, { yaw: this.yaw, pitch: this.pitch, distance: this.distance, shift: this.shift });
+    Object.assign(this.now, { yaw: this.yaw, pitch: this.pitch, distance: this.distance, shift: this.shift, fov: this.fov });
     this.now.target.copy(this.target);
   }
 
@@ -70,10 +74,12 @@ export class CameraRig {
     n.pitch = damp(n.pitch, this.pitch, k, dt);
     n.distance = damp(n.distance, this.distance, k, dt);
     n.shift = damp(n.shift, this.shift, k, dt);
+    n.fov = damp(n.fov, this.fov, k, dt);
     n.target.lerp(this.target, 1 - Math.exp(-k * dt));
-    const cp = Math.cos(n.pitch);
+    const height = Math.max(n.pitch, LOWEST);
+    const cp = Math.cos(height);
     const p = this.camera.position;
-    const dir = new THREE.Vector3(Math.sin(n.yaw) * cp, Math.sin(n.pitch), Math.cos(n.yaw) * cp);
+    const dir = new THREE.Vector3(Math.sin(n.yaw) * cp, Math.sin(height), Math.cos(n.yaw) * cp);
     // Pull in rather than fly through the forest around the field.
     let dist = n.distance;
     const reach = (d: number) => Math.hypot(n.target.x + dir.x * d, n.target.z + dir.z * d);
@@ -90,8 +96,10 @@ export class CameraRig {
     p.copy(dir).multiplyScalar(dist).add(n.target);
     p.y = Math.max(p.y, terrainHeight(p.x, p.z) + 0.45);
     this.camera.lookAt(n.target);
-    if (this.camera.aspect !== aspect || Math.abs(this.shownShift - n.shift) > 1e-4) {
+    if (n.pitch < LOWEST) this.camera.rotateX(LOWEST - n.pitch);
+    if (this.camera.aspect !== aspect || Math.abs(this.camera.fov - n.fov) > 1e-3 || Math.abs(this.shownShift - n.shift) > 1e-4) {
       this.camera.aspect = aspect;
+      this.camera.fov = n.fov;
       this.shownShift = n.shift;
       this.camera.setViewOffset(1000 * aspect, 1000, 0, n.shift * 1000, 1000 * aspect, 1000);
       this.camera.updateProjectionMatrix();

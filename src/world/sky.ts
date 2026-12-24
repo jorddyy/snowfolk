@@ -16,15 +16,15 @@ const AURORA = /* glsl */ `
           p += (w.rg - 0.5) * 3.4;
           float n = texture2D(uNoise, p * vec2(0.028, 0.075) + uTime * 0.0011).r;
           float ridge = 1.0 - abs(n * 2.0 - 1.0);
-          return pow(ridge, 11.0) * smoothstep(0.3, 0.62, w.b) * (0.65 + 0.7 * texture2D(uNoise, p * 0.31).a);
+          return pow(ridge, 7.0) * smoothstep(0.3, 0.62, w.b) * (0.65 + 0.7 * texture2D(uNoise, p * 0.1).a);
         }
         vec3 aurora(vec3 d) {
           // Neighbouring pixels sample in between each other; the sky then averages four of them.
           vec2 cell = mod(floor(gl_FragCoord.xy), 2.0);
           float shift = 0.125 + 0.5 * cell.x + 0.25 * cell.y;
           vec3 sum = vec3(0.0);
-          for (int i = 0; i < 28; i++) {
-            float f = (float(i) + shift) / 28.0;
+          for (int i = 0; i < 56; i++) {
+            float f = (float(i) + shift) / 56.0;
             float t = (1.0 + f * 1.05) / (d.y * 0.92 + 0.13);
             vec2 p = d.xz * t * 1.9;
             float n = curtain(p);
@@ -32,7 +32,7 @@ const AURORA = /* glsl */ `
             col = mix(col, vec3(1.0, 0.2, 0.55), smoothstep(0.75, 1.0, f) * 0.5);
             sum += col * n * exp(-f * 2.3) * smoothstep(0.0, 0.07, f);
           }
-          return sum * 0.212 * smoothstep(0.02, 0.2, d.y);
+          return sum * 0.085 * smoothstep(0.02, 0.2, d.y);
         }
         void main() {
           vec3 d = normalize(vDir);
@@ -52,7 +52,7 @@ export class Sky {
     uCloudAmount: { value: 0.4 },
     uSunDir: { value: new THREE.Vector3(0, 0.3, -1).normalize() },
     uSunColor: { value: new THREE.Color() },
-    uMoonDir: { value: new THREE.Vector3(0.42, 0.5, -0.76).normalize() },
+    uMoonDir: { value: new THREE.Vector3(0.03, 0.262, -0.96).normalize() },
     uMoon: { value: 0 },
     uStars: { value: 0 },
     uAurora: { value: 0 },
@@ -105,7 +105,7 @@ export class Sky {
           vec3 d = normalize(vDir);
           float y = max(d.y, 0.0);
           vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.2, y));
-          col = mix(col, uTop, smoothstep(0.12, 0.7, y));
+          col = mix(col, uTop, smoothstep(0.1, 0.52, y));
 
           float s = max(dot(d, uSunDir), 0.0);
           col += uSunColor * (pow(s, 5.0) * 0.16 + pow(s, 42.0) * 0.35);
@@ -116,8 +116,10 @@ export class Sky {
             vec2 cp = d.xz / (d.y + 0.16);
             float a = texture2D(uNoise, cp * 0.045 + vec2(uTime * 0.0006, 0.0)).b;
             float b = texture2D(uNoise, cp * vec2(0.1, 0.16) + vec2(uTime * 0.0011, 0.2)).b;
-            cloudMask = smoothstep(0.52, 0.78, a * 0.68 + b * 0.36) * uCloudAmount * smoothstep(0.015, 0.16, d.y);
-            vec3 lit = uCloud + uSunColor * pow(s, 6.0) * 0.35;
+            cloudMask = smoothstep(0.47, 0.72, a * 0.68 + b * 0.36) * uCloudAmount * smoothstep(0.015, 0.16, d.y);
+            // Thin edges catch the light, thick middles stay in shade.
+            vec3 lit = mix(uCloud * 1.12, mix(uCloud, uTop, 0.45), smoothstep(0.35, 1.0, cloudMask));
+            lit += uSunColor * pow(s, 6.0) * 0.35;
             col = mix(col, lit, cloudMask);
           }
 
@@ -137,12 +139,12 @@ export class Sky {
 
           if (uMoon > 0.01) {
             float m = dot(d, uMoonDir);
-            float disc = smoothstep(0.99905, 0.99925, m);
+            float disc = smoothstep(0.99945, 0.99956, m);
             vec3 side = normalize(cross(uMoonDir, vec3(0.0, 1.0, 0.0)));
             vec2 mp = vec2(dot(d, side), dot(d, cross(side, uMoonDir)));
-            float crater = texture2D(uNoise, mp * 2.6 + 0.37).b;
+            float crater = texture2D(uNoise, mp * 3.6 + 0.37).b;
             vec3 moon = mix(vec3(0.66, 0.72, 0.86), vec3(1.0, 0.97, 0.9), smoothstep(0.32, 0.6, crater));
-            col = mix(col, moon * 2.1, disc * uMoon);
+            col = mix(col, moon * 1.35, disc * uMoon);
             col += vec3(0.5, 0.65, 1.0) * (pow(max(m, 0.0), 900.0) * 0.5 + pow(max(m, 0.0), 45.0) * 0.1) * uMoon * (1.0 - disc);
           }
           gl_FragColor = vec4(col, 1.0);

@@ -1,4 +1,5 @@
 import { clamp, lerp } from '../core/math';
+import type { Text } from '../i18n';
 
 export const MIN_RADIUS = 0.17;
 export const MAX_RADIUS = 1.05;
@@ -30,7 +31,7 @@ export function canStack(topRadius: number, newRadius: number, count: number, ad
   return newRadius > topRadius * 1.12 ? 'too-big' : 'ok';
 }
 
-export function sizeName(r: number): string {
+export function sizeName(r: number): Text {
   if (r < 0.27) return 'Snowball';
   if (r < 0.48) return 'Good head';
   if (r < 0.7) return 'Good middle';

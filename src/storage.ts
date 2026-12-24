@@ -3,6 +3,7 @@ import { itemById } from './game/items';
 import { MAX_BALLS, MAX_RADIUS, MIN_RADIUS } from './game/rules';
 import { FIELD_RADIUS } from './world/terrain';
 import type { Graphics } from './core/quality';
+import { type Language, preferredLanguage } from './i18n';
 
 export interface GroundItem {
   item: string;
@@ -22,8 +23,9 @@ export interface Settings {
   aurora: boolean;
   muted: boolean;
   graphics: Graphics;
+  language: Language;
 }
-export const DEFAULT_SETTINGS: Settings = { time: 0.62, snowfall: 0.4, aurora: true, muted: false, graphics: 'auto' };
+export const DEFAULT_SETTINGS: Settings = { time: 0.62, snowfall: 0.4, aurora: true, muted: false, graphics: 'auto', language: 'en' };
 
 const FIELD_KEY = 'snowfolk.field.v1';
 const SETTINGS_KEY = 'snowfolk.settings.v1';
@@ -88,6 +90,7 @@ export function cleanSettings(raw: unknown): Settings {
     aurora: flag(d.aurora, true),
     muted: flag(d.muted, false),
     graphics: d.graphics === 'fast' || d.graphics === 'pretty' ? d.graphics : 'auto',
+    language: d.language === 'en' || d.language === 'nl' ? d.language : preferredLanguage(),
   };
 }
 

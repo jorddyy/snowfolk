@@ -1,3 +1,5 @@
+import { language, t } from '../i18n';
+
 export type Frame = 'postcard' | 'instant' | 'plain';
 export const PHOTO = { w: 1800, h: 1200 };
 
@@ -15,7 +17,7 @@ export function composePhoto(picture: HTMLCanvasElement, frame: Frame, name: str
   if (frame === 'plain') return picture;
   const canvas = document.createElement('canvas');
   const c = canvas.getContext('2d')!;
-  const date = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+  const date = new Date().toLocaleDateString(language() === 'nl' ? 'nl-NL' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
   if (frame === 'instant') {
     const m = 70;
     canvas.width = 1200 + m * 2;
@@ -25,8 +27,9 @@ export function composePhoto(picture: HTMLCanvasElement, frame: Frame, name: str
     c.drawImage(picture, (picture.width - picture.height) / 2, 0, picture.height, picture.height, m, m, 1200, 1200);
     c.textAlign = 'center';
     c.fillStyle = '#23407c';
-    fit(c, name || 'Out in the snow', 88, 1100, TITLE);
-    c.fillText(name || 'Out in the snow', canvas.width / 2, 1200 + m + 118);
+    const title = name || t('Out in the snow');
+    fit(c, title, 88, 1100, TITLE);
+    c.fillText(title, canvas.width / 2, 1200 + m + 118);
     c.fillStyle = '#6b7690';
     c.font = `600 40px ${TEXT}`;
     c.fillText(date, canvas.width / 2, 1200 + m + 186);
@@ -38,7 +41,7 @@ export function composePhoto(picture: HTMLCanvasElement, frame: Frame, name: str
   c.fillStyle = '#fffaf0';
   c.fillRect(0, 0, canvas.width, canvas.height);
   c.drawImage(picture, m, m);
-  const text = name ? `Greetings from ${name}` : 'Greetings from the snow';
+  const text = name ? t('Greetings from {name}', { name }) : t('Greetings from the snow');
   c.textAlign = 'left';
   fit(c, text, 122, 1240, TITLE);
   c.lineJoin = 'round';

@@ -8,7 +8,8 @@ Build a snowman in your browser. Roll snowballs across a winter field, stack the
 - **Stack:** drag one ball over another and let go. The largest goes at the bottom.
 - **Decorate:** click a snowman, choose something and click where it belongs. Scroll to turn it, Shift and scroll to resize it, right-click to take it off.
 - **Bring to life:** it wakes up, says hello and dances. Click it to make it hop.
-- **Look around:** drag with the right button, scroll to zoom, move with W A S D or the arrow keys.
+- **English or Dutch:** switch with the NL/EN button.
+- **Look around:** drag with the right button (drag up to see the sky), scroll to zoom, move with W A S D or the arrow keys.
 - **Photo:** press P for a postcard you can save.
 
 The sky button changes the time of day and the snowfall. Northern lights appear at night.

@@ -1,4 +1,5 @@
 import type { Game, Hooks, Mode } from '../game/game';
+import { language, setLanguage, type Text, t, translatable } from '../i18n';
 import { CATEGORIES, type Category, ITEMS } from '../game/items';
 import type { Graphics } from '../core/quality';
 import { icons } from './icons';
@@ -7,18 +8,22 @@ import { Thumbs } from './thumbs';
 
 const $ = <T extends HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T;
 
-const MARKUP = /* html */ `
+export const MARKUP = /* html */ `
 <section class="title" data-show="title">
   <h1>Snowfolk</h1>
   <p>Roll it. Stack it. Dress it up.<br />Then see who wakes up.</p>
   <button class="btn primary big" id="start">Step outside</button>
 </section>
 
+<nav class="corner" data-show="title" aria-label="Tools">
+  <button class="round lang"></button>
+</nav>
 <nav class="corner" data-show="build decorate meet" aria-label="Tools">
   <button class="round" id="undo" title="Undo (Ctrl+Z)" aria-label="Undo">${icons.undo}</button>
   <button class="round" id="sky" title="Sky and weather" aria-label="Sky and weather" aria-expanded="false">${icons.sky}</button>
   <button class="round" id="sound" title="Sound" aria-label="Sound"></button>
   <button class="round" id="photo" title="Take a photo" aria-label="Take a photo">${icons.camera}</button>
+  <button class="round lang"></button>
   <button class="round" id="menu" title="Help and settings" aria-label="Help and settings">${icons.menu}</button>
 </nav>
 
@@ -41,7 +46,7 @@ const MARKUP = /* html */ `
     <button class="round small" id="leave" title="Back to the field (Esc)" aria-label="Back to the field">${icons.back}</button>
     <div class="tabs" role="tablist">${CATEGORIES.map((c) => `<button role="tab" data-cat="${c.id}">${c.label}</button>`).join('')}</div>
     <div class="swatches" id="swatches" aria-label="Colour"></div>
-    <label class="switch mirror" title="Place eyes, arms and cheeks on both sides at once"><input type="checkbox" id="mirror" checked /><span></span>Both sides</label>
+    <label class="switch mirror" title="Place eyes, arms and cheeks in pairs, left and right of the nose"><input type="checkbox" id="mirror" /><span></span>Both sides</label>
   </div>
   <div class="tray-main">
     <div class="items" id="items"></div>
@@ -87,7 +92,7 @@ const MARKUP = /* html */ `
     <div><dt>Stack</dt><dd>Drag one ball over another and let go. The largest goes at the bottom.</dd></div>
     <div><dt>Decorate</dt><dd>Click a snowman, choose something and click where it belongs. Scroll to turn it, Shift and scroll to resize it.</dd></div>
     <div><dt>Take off</dt><dd>Right-click a decoration or a loose snowball. Drag a decoration to move it.</dd></div>
-    <div><dt>Look around</dt><dd>Drag with the right button, scroll to zoom, and move with W A S D or the arrow keys.</dd></div>
+    <div><dt>Look around</dt><dd>Drag with the right button (drag up to see the sky), scroll to zoom, and move with W A S D or the arrow keys.</dd></div>
   </dl>
   <h2>Graphics</h2>
   <div class="choices" id="graphics">
@@ -114,8 +119,12 @@ export class UI implements Hooks {
   private photoCanvas: HTMLCanvasElement | null = null;
   private filled = new Set<string>();
 
+  private translatePage: () => void;
+
   constructor() {
     this.root.innerHTML = MARKUP;
+    this.translatePage = translatable(this.root);
+    this.showLanguage();
   }
 
   attach(game: Game): void {
@@ -139,14 +148,22 @@ export class UI implements Hooks {
       game.applySettings();
       this.onState();
     });
+    this.root.querySelectorAll<HTMLElement>('.lang').forEach((b) =>
+      b.addEventListener('click', () => {
+        game.settings.language = language() === 'nl' ? 'en' : 'nl';
+        game.applySettings();
+        this.showLanguage();
+        game.sound.click();
+      }),
+    );
     on('#photo', () => game.enterPhoto());
     on('#menu', () => this.open('#menu-dialog'));
     on('#leave', () => game.setMode('build'));
     on('#wake', () => game.wake());
     on('#remove', () => {
-      const name = game.target?.name || 'The snowman';
+      const name = game.target?.name || t('The snowman');
       game.removeTarget();
-      this.onToast(`${name} is snow again. Undo brings them back.`);
+      this.onToast(t('{name} is snow again. Undo brings them back.', { name }));
     });
     on('#to-decorate', () => {
       const s = [...game.stacks].reverse().find((x) => x.isSnowman && !x.awake);
@@ -168,7 +185,7 @@ export class UI implements Hooks {
     on('#clear', () => {
       ($('#menu-dialog') as HTMLDialogElement).close();
       game.clearField();
-      this.onToast('Fresh snow. Undo brings everything back.');
+      this.onToast(t('Fresh snow. Undo brings everything back.'));
     });
 
     this.root.querySelectorAll<HTMLElement>('[data-close]').forEach((b) => b.addEventListener('click', () => b.closest('dialog')!.close()));
@@ -245,6 +262,28 @@ export class UI implements Hooks {
     this.onState();
   }
 
+  /** Rewrites every text on the page in the chosen language. */
+  private showLanguage(): void {
+    setLanguage(this.game?.settings.language ?? language());
+    this.translatePage();
+    document.documentElement.lang = language();
+    document.title = t('Snowfolk · build a snowman');
+    $('#view').setAttribute('aria-label', t('A snowy field where you build snowmen with the mouse'));
+    const dutch = language() === 'nl';
+    this.root.querySelectorAll<HTMLElement>('.lang').forEach((b) => {
+      b.textContent = dutch ? 'EN' : 'NL';
+      b.lang = dutch ? 'en' : 'nl';
+      b.title = dutch ? 'Play in English' : 'Speel in het Nederlands';
+      b.setAttribute('aria-label', b.title);
+    });
+    if (!this.game) return;
+    $('#swatches').dataset.key = '';
+    $('#bubble').hidden = true;
+    $('#toast').hidden = true;
+    if (this.game.mode === 'decorate') this.renderItems();
+    else this.onState();
+  }
+
   // ───────────── Hooks called by the game
 
   onMode(mode: Mode): void {
@@ -259,7 +298,10 @@ export class UI implements Hooks {
       $<HTMLInputElement>('#name').value = this.game.target?.name ?? '';
       this.renderItems();
     }
-    if (mode === 'photo') this.syncFrame();
+    if (mode === 'photo') {
+      $('#bubble').hidden = true;
+      this.syncFrame();
+    }
   }
 
   onState(): void {
@@ -268,15 +310,15 @@ export class UI implements Hooks {
     $<HTMLButtonElement>('#undo').disabled = !g.canUndo;
     const sound = $('#sound');
     sound.innerHTML = g.settings.muted ? icons.soundOff : icons.soundOn;
-    sound.setAttribute('aria-label', g.settings.muted ? 'Turn sound on' : 'Turn sound off');
-    $('#dance').textContent = g.dancing ? 'Stop the music' : 'Dance!';
+    sound.setAttribute('aria-label', t(g.settings.muted ? 'Turn sound on' : 'Turn sound off'));
+    $('#dance').textContent = t(g.dancing ? 'Stop the music' : 'Dance!');
     if (g.mode === 'build') this.updateHint();
     if (g.mode === 'decorate') {
       this.root.querySelectorAll<HTMLElement>('#items button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.item === g.tool?.def.id)));
       this.renderSwatches();
       const wake = $('#wake');
-      wake.textContent = g.target?.awake ? 'All done' : 'Bring to life';
-      $('#tip').textContent = this.tip();
+      wake.textContent = t(g.target?.awake ? 'All done' : 'Bring to life');
+      $('#tip').textContent = t(this.tip());
     }
   }
 
@@ -322,21 +364,21 @@ export class UI implements Hooks {
     const loose = this.game.stacks.filter((s) => !s.isSnowman).length;
     const plain = this.game.stacks.filter((s) => s.isSnowman && !s.awake);
     const tallest = Math.max(0, ...plain.map((s) => s.balls.length));
-    let text = 'Hold the mouse button on the snow and drag to roll a ball.';
+    let text: Text = 'Hold the mouse button on the snow and drag to roll a ball.';
     if (tallest >= 3) text = 'That is a fine snowman.';
     else if (tallest === 2) text = loose ? 'Drag the next ball on top.' : 'Add a head, or start decorating.';
     else if (loose >= 2) text = 'Drag a smaller ball onto a bigger one and let go.';
     else if (loose === 1) text = 'Lovely. Roll another one, a bit smaller.';
-    $('#hint').textContent = text;
+    $('#hint').textContent = t(text);
     $('#to-decorate').hidden = !plain.length;
   }
 
-  private tip(): string {
+  private tip(): Text {
     const tool = this.game.tool;
     if (!tool) return 'Choose something below. Drag what you placed to move it, right-click to take it off.';
     if (tool.def.on === 'ground') return 'Click in the snow to put it down. Scroll to turn it.';
-    const sizes = tool.def.placement === 'neck' || tool.def.placement === 'wrap' ? '' : ' Shift and scroll to resize.';
-    return `Click to place. Scroll to turn.${sizes}`;
+    if (tool.def.placement === 'neck' || tool.def.placement === 'wrap') return 'Click to place. Scroll to turn.';
+    return 'Click to place. Scroll to turn. Shift and scroll to resize.';
   }
 
   private colorOf(id: string, colors?: string[]): string {
@@ -350,7 +392,7 @@ export class UI implements Hooks {
       ...ITEMS.filter((i) => i.category === this.category).map((def) => {
         const b = document.createElement('button');
         b.dataset.item = def.id;
-        b.innerHTML = `<img alt="" width="72" height="72" draggable="false" /><span>${def.label}</span>`;
+        b.innerHTML = `<img alt="" width="72" height="72" draggable="false" /><span>${t(def.label)}</span>`;
         // On press rather than click, so an item can be dragged straight onto the snowman.
         b.addEventListener('pointerdown', (e) => {
           if (e.button !== 0) return;
@@ -404,7 +446,7 @@ export class UI implements Hooks {
       ...colors.map((c) => {
         const b = document.createElement('button');
         b.style.setProperty('--c', c);
-        b.setAttribute('aria-label', `Colour ${c}`);
+        b.setAttribute('aria-label', t('Colour {n}', { n: c }));
         b.setAttribute('aria-pressed', String(c === tool!.color));
         b.addEventListener('click', () => {
           const def = this.game.tool?.def;

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { at, Bake, between, curve, faceted, lathe, lumpy, taperedTube, vec } from '../core/geo';
 import { lerp, noise3, TAU } from '../core/math';
+import type { Text } from '../i18n';
 import { bulbMaterials, glowMaterial } from '../world/scenery';
 
 export type Category = 'face' | 'hats' | 'clothes' | 'arms' | 'friends';
@@ -11,7 +12,7 @@ export type Category = 'face' | 'hats' | 'clothes' | 'arms' | 'friends';
  * hat: y pointing at the spot · neck: around the joint below a ball · wrap: around the whole ball
  */
 export type Placement = 'surface' | 'centre' | 'hat' | 'neck' | 'wrap';
-export type Role = 'eye' | 'arm' | 'mouth' | 'prop' | 'friend';
+export type Role = 'eye' | 'arm' | 'mouth' | 'nose' | 'prop' | 'friend';
 
 export interface NeckShape {
   /** Radius of the circle where the two balls meet. */
@@ -33,7 +34,7 @@ export interface BuildContext {
 
 export interface ItemDef {
   id: string;
-  label: string;
+  label: Text;
   category: Category;
   colors?: string[];
   placement: Placement;
@@ -166,7 +167,7 @@ export const ITEMS: ItemDef[] = [
     },
   },
   {
-    id: 'carrot', label: 'Carrot', category: 'face', placement: 'surface', on: 'ball',
+    id: 'carrot', label: 'Carrot', category: 'face', placement: 'surface', on: 'ball', role: 'nose',
     build: () => {
       const c = curve([0, 0, -0.06], [0, 0.005, 0.12], [0.004, 0, 0.26], [0.012, -0.022, 0.4]);
       const g = taperedTube(c, (t) => 0.062 * (1 - t) ** 0.75 * (1 + 0.06 * Math.sin(t * 46)) + 0.004, 40, 14);
@@ -174,7 +175,7 @@ export const ITEMS: ItemDef[] = [
     },
   },
   {
-    id: 'pompom-nose', label: 'Round nose', category: 'face', placement: 'surface', on: 'ball', colors: ['#d8362c', '#e77fa3', '#f07a1f', '#2b2d3a'],
+    id: 'pompom-nose', label: 'Round nose', category: 'face', placement: 'surface', on: 'ball', role: 'nose', colors: ['#d8362c', '#e77fa3', '#f07a1f', '#2b2d3a'],
     build: ({ color }) => group([new Bake().add(new THREE.SphereGeometry(0.085, 24, 18), color, at(0, 0, 0.05)), gloss]),
   },
   {
@@ -705,7 +706,7 @@ export const ITEMS: ItemDef[] = [
 ];
 
 export const itemById = new Map(ITEMS.map((i) => [i.id, i]));
-export const CATEGORIES: { id: Category; label: string }[] = [
+export const CATEGORIES: { id: Category; label: Text }[] = [
   { id: 'face', label: 'Face' },
   { id: 'hats', label: 'Hats' },
   { id: 'clothes', label: 'Clothes' },
