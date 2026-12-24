@@ -52,10 +52,9 @@ export class Sound {
   private barTime = 0;
   private tune: Tune = SILENT_NIGHT;
   private danceStart = 0;
-  private muteTimer = 0;
   private onVisibility = () => {
     if (!this.ctx) return;
-    if (document.hidden || this.muted) void this.ctx.suspend();
+    if (document.hidden) void this.ctx.suspend();
     else void this.ctx.resume();
   };
   muted = false;
@@ -63,7 +62,7 @@ export class Sound {
   /** Must be called from a click or key press, or the browser stays silent. */
   start(): void {
     if (this.ctx) {
-      if (!this.muted) void this.ctx.resume();
+      void this.ctx.resume();
       return;
     }
     let ctx: AudioContext;
@@ -129,22 +128,15 @@ export class Sound {
     this.barTime = this.queueTime;
     this.timer = window.setInterval(() => this.schedule(), 120);
     document.addEventListener('visibilitychange', this.onVisibility);
-    if (this.muted) void ctx.suspend();
   }
 
+  /**
+   * Only turns the volume down. Suspending the context would stop its clock: dancers would lose the
+   * beat, and every sound made while muted would wait and play at once afterwards.
+   */
   setMuted(m: boolean): void {
     this.muted = m;
-    clearTimeout(this.muteTimer);
-    if (!this.ctx) return;
-    if (m) {
-      this.master.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
-      this.muteTimer = window.setTimeout(() => {
-        if (this.muted && this.ctx?.state === 'running') void this.ctx.suspend();
-      }, 180);
-    } else {
-      if (!document.hidden) void this.ctx.resume();
-      this.master.gain.setTargetAtTime(0.8, this.ctx.currentTime, 0.08);
-    }
+    if (this.ctx) this.master.gain.setTargetAtTime(m ? 0 : 0.8, this.ctx.currentTime, 0.08);
   }
 
   // ───────────── Music box
@@ -330,7 +322,6 @@ export class Sound {
 
   dispose(): void {
     clearInterval(this.timer);
-    clearTimeout(this.muteTimer);
     document.removeEventListener('visibilitychange', this.onVisibility);
     void this.ctx?.close();
   }

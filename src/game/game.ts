@@ -1664,6 +1664,7 @@ export class Game {
     if (this.shadowsDirty) {
       this.renderer.shadowMap.needsUpdate = true;
       this.shadowsDirty = false;
+      for (const life of this.lives.values()) life.shadowsDrawn();
     }
     this.post.render(this.scene, this.rig.camera, target);
   }

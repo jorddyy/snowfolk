@@ -75,6 +75,9 @@ describe('items', () => {
 describe('saving', () => {
   it('survives a round trip', () => {
     const field = welcomeField();
+    // Balls start at a random angle, whose rounded values can shift by 0.0001 when loaded. These are exact.
+    const turns: [number, number, number, number][] = [[0.5, 0.5, 0.5, 0.5], [0.6, 0, 0.8, 0], [0, 0.28, 0, 0.96]];
+    field.stacks[0].balls.forEach((b, i) => (b.q = turns[i]));
     const clean = cleanField(JSON.parse(JSON.stringify(field)));
     expect(clean).toEqual(field);
     expect(Stack.fromData(clean.stacks[0]).toData()).toEqual(field.stacks[0]);
@@ -105,6 +108,21 @@ describe('life', () => {
     expect(life.activeMotion).toBe(false);
     life.hop();
     expect(life.activeMotion).toBe(true);
+    s.dispose();
+  });
+  it('asks for new shadows when an idle head turns, and stops once they are drawn', () => {
+    const s = snowman();
+    s.awake = true;
+    const life = new Life(s, () => {});
+    const look = (gaze: THREE.Vector3 | null) => {
+      for (let t = 0; t < 3; t += 0.05) life.update(0.05, { time: t, beat: 0, beatIndex: 0, gaze });
+    };
+    look(null);
+    expect(life.activeMotion).toBe(false);
+    look(new THREE.Vector3(s.x + 5, 1, s.z + 5));
+    expect(life.activeMotion).toBe(true);
+    life.shadowsDrawn();
+    expect(life.activeMotion).toBe(false);
     s.dispose();
   });
 });

@@ -32,6 +32,9 @@ export class Life {
   private nextWave = 9 + Math.random() * 10;
   private yaw = 0;
   private pitch = 0;
+  /** Where the head pointed when the shadows were last drawn. */
+  private castYaw = 0;
+  private castPitch = 0;
   private seed = Math.random() * 10;
 
   constructor(
@@ -47,7 +50,13 @@ export class Life {
   }
   /** True when the snowman is doing visible motion that warrants shadow updates. */
   get activeMotion(): boolean {
-    return this.waking || this.hopT >= 0 || this.waveT >= 0 || this.dance > 0.01;
+    const turned = Math.abs(this.yaw - this.castYaw) + Math.abs(this.pitch - this.castPitch);
+    return this.waking || this.hopT >= 0 || this.waveT >= 0 || this.dance > 0.01 || turned > 0.01;
+  }
+  /** Call when the shadows are redrawn, so a head that has turned since then can be noticed. */
+  shadowsDrawn(): void {
+    this.castYaw = this.yaw;
+    this.castPitch = this.pitch;
   }
 
   wake(): void {
