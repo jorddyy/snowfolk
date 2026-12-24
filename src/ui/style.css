@@ -77,12 +77,16 @@ input[type='range']::-moz-range-thumb { width: 16px; height: 16px; border-radius
 
 /* Rolling */
 .hint { position: absolute; left: 0; right: 0; bottom: 34px; display: flex; justify-content: center; align-items: center; gap: 16px; }
-.hint p { margin: 0; color: #fff; font-weight: 800; font-size: 19px; text-shadow: 0 1px 3px rgb(18 26 70 / 0.75), 0 2px 18px rgb(18 26 70 / 0.8); }
+.hint p { margin: 0; text-align: center; color: #fff; font-weight: 800; font-size: 19px; text-shadow: 0 1px 3px rgb(18 26 70 / 0.75), 0 2px 18px rgb(18 26 70 / 0.8); }
 .tag {
   position: absolute; left: 0; top: 0; padding: 5px 13px; border-radius: 16px; background: var(--ink); color: #fff;
   font-weight: 800; font-size: 14px; white-space: nowrap; will-change: transform;
 }
 .tag.warn { background: var(--mitten); }
+
+.hint small { display: block; font-size: 15px; font-weight: 700; margin-top: 3px; opacity: 0.92; }
+.ball-remove { position: absolute; left: 0; top: 0; pointer-events: auto; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 16px 0 12px; font-size: 15px; color: var(--mitten-deep); transition: background 0.2s; }
+.ball-remove:active { translate: none; }
 
 /* Decorating */
 .tray { position: absolute; left: 50%; bottom: 18px; translate: -50% 0; width: min(1180px, calc(100vw - 36px)); background: var(--wool); border-radius: 28px; box-shadow: var(--shadow); padding: 12px 18px 14px; }

@@ -37,7 +37,7 @@ export const MARKUP = /* html */ `
 </section>
 
 <section class="hint" data-show="build">
-  <p id="hint" aria-live="polite"></p>
+  <p><span id="hint" aria-live="polite"></span><small id="hint-remove">Click a ball to remove it.</small></p>
   <button class="btn primary" id="to-decorate" hidden>Decorate it</button>
 </section>
 
@@ -80,6 +80,7 @@ export const MARKUP = /* html */ `
 </section>
 
 <div class="tag" id="tag" hidden></div>
+<button class="btn ball-remove" id="ball-remove" hidden>${icons.trash}<span>Remove ball</span></button>
 <div class="bubble" id="bubble" hidden></div>
 <div class="toast" id="toast" role="status" hidden></div>
 <div class="flash" id="flash"></div>
@@ -89,9 +90,9 @@ export const MARKUP = /* html */ `
   <h2 id="menu-title">How it works</h2>
   <dl>
     <div><dt>Roll</dt><dd>Hold the left button on fresh snow and drag. Untouched snow makes a ball grow fastest.</dd></div>
-    <div><dt>Stack</dt><dd>Drag one ball over another and let go. The largest goes at the bottom.</dd></div>
+    <div><dt>Stack</dt><dd>Drag one ball onto another and let go. The largest goes at the bottom.</dd></div>
     <div><dt>Decorate</dt><dd>Click a snowman, choose something and click where it belongs. Scroll to turn it, Shift and scroll to resize it.</dd></div>
-    <div><dt>Take off</dt><dd>Right-click a decoration or a loose snowball. Drag a decoration to move it.</dd></div>
+    <div><dt>Take off</dt><dd>Click a loose snowball and choose Remove ball. Drag the top ball to lift it off a snowman. Right-click a decoration to take it off.</dd></div>
     <div><dt>Look around</dt><dd>Drag with the right button (drag up to see the sky), scroll to zoom, and move with W A S D or the arrow keys.</dd></div>
   </dl>
   <h2>Graphics</h2>
@@ -179,6 +180,7 @@ export class UI implements Hooks {
       game.setDancing(false);
       game.setMode('build');
     });
+    on('#ball-remove', () => game.removePicked());
     on('#photo-exit', () => game.leavePhoto());
     on('#shutter', () => this.shoot());
     on('#save-photo', () => this.savePhoto());
@@ -333,6 +335,12 @@ export class UI implements Hooks {
     el.style.transform = `translate(${tag.x.toFixed(1)}px, ${tag.y.toFixed(1)}px) translate(-50%, -110%)`;
   }
 
+  onPick(at: { x: number; y: number } | null): void {
+    const el = $('#ball-remove');
+    if (el.hidden !== !at) el.hidden = !at;
+    if (at) el.style.transform = `translate(${at.x.toFixed(1)}px, ${Math.max(64, at.y).toFixed(1)}px) translate(-50%, -100%)`;
+  }
+
   private bubbleTimer = 0;
   onBubble(text: string, seconds: number): void {
     const el = $('#bubble');
@@ -373,6 +381,7 @@ export class UI implements Hooks {
     else if (loose >= 2) text = 'Drag a smaller ball onto a bigger one and let go.';
     else if (loose === 1) text = 'Lovely. Roll another one, a bit smaller.';
     $('#hint').textContent = t(text);
+    $('#hint-remove').hidden = !loose;
     $('#to-decorate').hidden = !plain.length;
   }
 

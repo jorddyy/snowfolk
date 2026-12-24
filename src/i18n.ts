@@ -46,7 +46,10 @@ export const DUTCH = {
   'Keep rolling': 'Rol maar door',
   'Let go to stack': 'Laat los om te stapelen',
   'Take the decorations off its head first': 'Haal eerst de versiering van het hoofd',
-  'Too big to go on top': 'Te groot voor bovenop',
+  'Let go: the big one goes underneath': 'Laat los: de grootste gaat eronder',
+  'Let go: it gets trimmed to fit': 'Laat los: hij wordt passend gemaakt',
+  'Remove ball': 'Bal weghalen',
+  'Click a ball to remove it.': 'Klik op een bal om hem weg te halen.',
   '{n} balls is the limit': 'Hoger dan {n} ballen gaat niet',
   Snowball: 'Sneeuwbal',
   'Good head': 'Goed als hoofd',
@@ -145,13 +148,13 @@ export const DUTCH = {
   'Hold the left button on fresh snow and drag. Untouched snow makes a ball grow fastest.':
     'Houd de linkermuisknop ingedrukt op verse sneeuw en sleep. Op onaangeraakte sneeuw groeit een bal het snelst.',
   Stack: 'Stapelen',
-  'Drag one ball over another and let go. The largest goes at the bottom.': 'Sleep een bal over een andere en laat los. De grootste hoort onderop.',
+  'Drag one ball onto another and let go. The largest goes at the bottom.': 'Sleep een bal op een andere en laat los. De grootste gaat onderop.',
   Decorate: 'Versieren',
   'Click a snowman, choose something and click where it belongs. Scroll to turn it, Shift and scroll to resize it.':
     'Klik op een sneeuwpop, kies iets uit en klik waar het moet komen. Scroll om te draaien, houd Shift erbij ingedrukt om het groter of kleiner te maken.',
   'Take off': 'Weghalen',
-  'Right-click a decoration or a loose snowball. Drag a decoration to move it.':
-    'Klik rechts op versiering of op een losse sneeuwbal. Sleep versiering om die te verplaatsen.',
+  'Click a loose snowball and choose Remove ball. Drag the top ball to lift it off a snowman. Right-click a decoration to take it off.':
+    'Klik op een losse sneeuwbal en kies Bal weghalen. Sleep de bovenste bal om hem van een sneeuwpop te tillen. Klik rechts op versiering om die weg te halen.',
   'Look around': 'Rondkijken',
   'Drag with the right button (drag up to see the sky), scroll to zoom, and move with W A S D or the arrow keys.':
     'Sleep met de rechtermuisknop (omhoog om de lucht te zien), scroll om te zoomen en beweeg met W A S D of de pijltjestoetsen.',

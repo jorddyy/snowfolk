@@ -5,7 +5,8 @@
 Build a snowman in your browser. Roll snowballs across a winter field, stack them, dress them up, and bring your snowman to life.
 
 - **Roll:** hold the left mouse button on the snow and drag. Balls grow fastest on untouched snow and leave a real track behind.
-- **Stack:** drag one ball over another and let go. The largest goes at the bottom.
+- **Stack:** drag one ball onto another and let go. The largest goes at the bottom.
+- **Remove a ball:** click it and choose Remove ball. Drag the top ball to lift it off a snowman.
 - **Decorate:** click a snowman, choose something and click where it belongs. Scroll to turn it, Shift and scroll to resize it, right-click to take it off.
 - **Bring to life:** it wakes up, says hello and dances. Click it to make it hop.
 - **English or Dutch:** switch with the NL/EN button.

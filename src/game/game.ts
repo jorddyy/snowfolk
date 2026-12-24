@@ -31,6 +31,8 @@ export interface Hooks {
   /** An empty text hides the bubble. */
   onBubble(text: string, seconds: number): void;
   onBubbleMove(x: number, y: number): void;
+  /** Where to show the remove button of the clicked ball, if any. */
+  onPick(at: { x: number; y: number } | null): void;
   onToast(text: string): void;
 }
 
@@ -41,6 +43,8 @@ interface Held {
   /** Set when hovering over another stack, ready to be put on top. */
   over: Stack | null;
   lastOver: Stack | null;
+  /** Seconds the pointer has rested just above another stack. */
+  dwell: number;
   air: number;
   rolled: number;
   fresh: boolean;
@@ -115,6 +119,10 @@ export class Game {
   private pointer = new THREE.Vector2(0, 0);
   private pointerPx = { x: 0, y: 0 };
   private pointerInside = false;
+  /** Whether the last press was a drag. */
+  private pointerMoved = false;
+  /** A loose ball that was clicked, so its remove button shows. */
+  private picked: Stack | null = null;
   private hoverBall: Ball | null = null;
   private hoverDeco: Deco | null = null;
   private keys = new Set<string>();
@@ -673,6 +681,7 @@ export class Game {
   private onDown(e: PointerEvent): void {
     if (this.press) return;
     this.aim(e);
+    this.picked = null;
     const at = { x: e.clientX, y: e.clientY, moved: false };
     (document.activeElement as HTMLElement | null)?.blur?.();
     if (e.button !== 0 || (e.shiftKey && !this.tool)) {
@@ -779,7 +788,12 @@ export class Game {
     if (!p) return;
     this.aim(e);
     this.press = null;
-    if (p.kind === 'roll') this.release();
+    this.pointerMoved = p.moved;
+    if (p.kind === 'roll') {
+      const loose = this.held && !this.held.fresh && !p.moved ? this.held.stack : null;
+      this.release();
+      this.picked = loose;
+    }
     else if (p.kind === 'snowman' && p.stack && !p.moved) {
       if (p.stack.awake) this.meet(p.stack);
       else this.decorate(p.stack);
@@ -812,6 +826,8 @@ export class Game {
   private cancelPress(): void {
     const p = this.press;
     this.press = null;
+    this.picked = null;
+    this.pointerMoved = false;
     if (p?.kind === 'roll') this.release();
     if (p?.kind === 'carry') this.putBack(p.restore!);
   }
@@ -825,7 +841,26 @@ export class Game {
     this.setTool(null);
   }
 
-  /** Right-click: take off a decoration, or crumble a loose snowball. */
+  /** The button next to a clicked snowball. */
+  removePicked(): void {
+    const s = this.picked;
+    this.picked = null;
+    if (this.mode !== 'build' || !s || !this.stacks.includes(s)) return;
+    this.remember();
+    this.crumble(s);
+    this.changed();
+  }
+
+  private showPicked(): void {
+    const s = this.picked;
+    if (!s || this.held || this.mode !== 'build' || !this.stacks.includes(s)) {
+      this.picked = null;
+      return this.hooks.onPick(null);
+    }
+    this.hooks.onPick(this.toScreen(v1.set(s.x, s.groundY + s.height + 0.12, s.z)));
+  }
+
+  /** Right-click or Delete: take off a decoration, or crumble a loose snowball. */
   private quickRemove(): void {
     if (this.mode === 'decorate') {
       if (this.tool) return this.setTool(null);
@@ -881,7 +916,12 @@ export class Game {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (this.tool && (k === '[' || k === ']')) this.tool.roll += k === '[' ? 0.14 : -0.14;
     if (this.tool && (k === '-' || k === '+' || k === '=')) this.resizeTool(k === '-' ? 0.92 : 1.09);
+    if (k === 'delete' || k === 'backspace') {
+      if (this.picked) this.removePicked();
+      else if (!this.press) this.quickRemove();
+    }
     if (k === 'escape') {
+      this.picked = null;
       if (this.press?.kind === 'carry') this.cancelPress();
       else if (this.tool) this.setTool(null);
       else if (this.mode === 'decorate' || this.mode === 'meet') this.setMode('build');
@@ -928,7 +968,7 @@ export class Game {
     const offset = new THREE.Vector3(s.x, 0, s.z).sub(this.groundTarget(s.groundY + s.base.radius, v1));
     offset.y = 0;
     if (offset.length() > s.base.radius * 1.5) offset.setLength(s.base.radius * 1.5);
-    this.held = { stack: s, ball: s.base, offset, over: null, lastOver: null, air: 0, rolled: 0, fresh, snapshot, blocked: null };
+    this.held = { stack: s, ball: s.base, offset, over: null, lastOver: null, dwell: 0, air: 0, rolled: 0, fresh, snapshot, blocked: null };
   }
 
   /** Takes the top ball off a snowman and into the hand. */
@@ -975,36 +1015,44 @@ export class Game {
     }
   }
 
-  private findOver(held: Held): { stack: Stack; verdict: StackVerdict | 'decorated' } | null {
-    let best: Stack | null = null;
-    let bestD = Infinity;
+  /**
+   * The stack a held ball would go on. Pointing at it always counts. So does pointing just above it,
+   * where people naturally aim to put something on top, but only when `near` is set.
+   */
+  private findOver(held: Held, near: boolean): { stack: Stack; verdict: StackVerdict | 'decorated' } | null {
+    const ray = this.raycaster.ray;
     const sphere = new THREE.Sphere();
-    for (const s of this.stacks) {
-      if (s === held.stack) continue;
-      const base = v2.set(s.x, s.groundY, s.z);
-      s.balls.forEach((b, i) => {
-        const top = i === s.balls.length - 1;
-        sphere.center.set(base.x, base.y + s.centreY(i) + (top ? b.radius * 0.35 : 0), base.z);
+    const found = (reach: (s: Stack) => boolean): Stack | null => {
+      let best: Stack | null = null;
+      let bestD = Infinity;
+      for (const s of this.stacks) {
+        const d = Math.hypot(s.x - ray.origin.x, s.z - ray.origin.z);
+        if (s !== held.stack && d < bestD && reach(s)) {
+          best = s;
+          bestD = d;
+        }
+      }
+      return best;
+    };
+    const touches = (s: Stack, y: number, r: number) => {
+      sphere.center.set(s.x, s.groundY + y, s.z);
+      sphere.radius = r;
+      return ray.intersectsSphere(sphere);
+    };
+    const at = found((s) => s.balls.some((b, i) => touches(s, s.centreY(i), b.radius * (b === s.top ? 1.08 : 0.95))));
+    const above = () =>
+      found((s) => {
         // A little sticky, so the ball does not flicker at the edge.
-        sphere.radius = b.radius * (s === held.over ? 1.3 : top ? 1.08 : 0.95);
-        const hit = this.raycaster.ray.intersectSphere(sphere, v1);
-        if (hit) {
-          const d = hit.distanceTo(this.raycaster.ray.origin);
-          if (d < bestD) {
-            bestD = d;
-            best = s;
-          }
+        const wide = Math.max(s.top.radius, held.ball.radius) * (s === held.over ? 1.4 : 1.1);
+        const from = s.centreY(s.balls.length - 1);
+        const to = s.height + held.ball.radius * 1.8;
+        for (let y = from; ; y = Math.min(to, y + wide * 0.5)) {
+          if (touches(s, y, wide)) return true;
+          if (y >= to) return false;
         }
       });
-      if (s === held.over && best !== s) {
-        // Also keep hold while pointing at the hovering ball itself.
-        sphere.center.set(base.x, base.y + s.height + held.ball.radius * 0.6, base.z);
-        sphere.radius = held.ball.radius;
-        if (this.raycaster.ray.intersectSphere(sphere, v1)) best = s;
-      }
-    }
-    if (!best) return null;
-    const s = best as Stack;
+    const s = at ?? (near ? above() : null);
+    if (!s) return null;
     if (s.top.decos.length) return { stack: s, verdict: 'decorated' };
     return { stack: s, verdict: canStack(s.top.radius, held.ball.radius, s.balls.length) };
   }
@@ -1016,9 +1064,13 @@ export class Game {
       return;
     }
     const s = h.stack;
-    const over = h.rolled > 0.3 || !h.fresh ? this.findOver(h) : null;
-    const next = over?.verdict === 'ok' ? over.stack : null;
-    h.blocked = over && !next ? (over.verdict === 'decorated' ? t('Take the decorations off its head first') : over.verdict === 'too-tall' ? t('{n} balls is the limit', { n: MAX_BALLS }) : t('Too big to go on top')) : null;
+    const aimed = this.press?.moved && (h.rolled > 0.3 || !h.fresh);
+    // Rolling past behind a ball should not catch on it, so above it the pointer must rest for a moment.
+    const near = aimed ? this.findOver(h, true) : null;
+    h.dwell = near ? h.dwell + dt : 0;
+    const over = near && (h.over || h.dwell > 0.16) ? near : aimed ? this.findOver(h, false) : null;
+    const next = over && over.verdict !== 'too-tall' && over.verdict !== 'decorated' ? over.stack : null;
+    h.blocked = over && !next ? (over.verdict === 'decorated' ? t('Take the decorations off its head first') : t('{n} balls is the limit', { n: MAX_BALLS })) : null;
     if (next !== h.over) {
       if (next) {
         this.sound.lift();
@@ -1094,7 +1146,7 @@ export class Game {
     v1.copy(s.root.position);
     v1.y += s.restHeight(h.ball.radius) + h.ball.radius * 1.15;
     const at = this.toScreen(v1);
-    const text = h.blocked ?? t(h.over ? 'Let go to stack' : h.rolled < 0.25 && h.fresh ? 'Keep rolling' : sizeName(h.ball.radius));
+    const text = h.blocked ?? t(h.over ? (over?.verdict !== 'too-big' ? 'Let go to stack' : h.over.isSnowman ? 'Let go: it gets trimmed to fit' : 'Let go: the big one goes underneath') : h.rolled < 0.25 && h.fresh ? 'Keep rolling' : sizeName(h.ball.radius));
     this.hooks.onTag({ ...at, text, warn: !!h.blocked });
     this.shadowsDirty = true;
   }
@@ -1126,6 +1178,9 @@ export class Game {
   private release(): void {
     const h = this.held;
     if (!h) return;
+    // Let go quickly above a ball: that was meant to go on top as well.
+    const last = !h.over && this.press === null && (h.rolled > 0.3 || !h.fresh) && this.pointerMoved ? this.findOver(h, true) : null;
+    if (last && last.verdict !== 'too-tall' && last.verdict !== 'decorated') h.over = last.stack;
     this.held = null;
     this.hooks.onTag(null);
     const s = h.stack;
@@ -1135,7 +1190,19 @@ export class Game {
       this.dropStack(s);
       s.root.removeFromParent();
       this.lives.get(target)?.reset();
-      target.add(h.ball);
+      const tooBig = canStack(target.top.radius, h.ball.radius, target.balls.length) === 'too-big';
+      if (tooBig && !target.isSnowman) {
+        // The larger ball belongs underneath, so they trade places.
+        const small = target.removeTop();
+        this.resolve(v1.set(target.x, 0, target.z), h.ball.radius, target);
+        target.place(v1.x, v1.z);
+        target.add(h.ball);
+        target.add(small);
+        this.stampBase(target);
+      } else {
+        if (tooBig) h.ball.setRadius(target.top.radius);
+        target.add(h.ball);
+      }
       this.sound.thump(h.ball.radius);
       this.puff(target.x, target.groundY + target.centreY(target.balls.length - 1) - h.ball.radius * 0.8, target.z, h.ball.radius * 0.8, 34, 1.3);
       this.wobble.set(target, 0);
@@ -1337,6 +1404,7 @@ export class Game {
     this.updateWobble(dt);
     this.updateGhost();
     this.updateHover();
+    this.showPicked();
 
     for (const s of this.stacks) {
       for (const b of s.balls) {
