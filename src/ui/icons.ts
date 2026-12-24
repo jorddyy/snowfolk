@@ -1,0 +1,15 @@
+const svg = (body: string) =>
+  `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+
+export const icons = {
+  sky: svg('<path d="M12 3v2M4.6 6.6 6 8M3 14h2M19.4 6.6 18 8M21 14h-2M7.5 14a4.5 4.5 0 0 1 9 0M2.5 18.5h19M7 21.5h10"/>'),
+  soundOn: svg('<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4.2 4.2 0 0 1 0 6M18.3 6.5a7.8 7.8 0 0 1 0 11"/>'),
+  soundOff: svg('<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9.5l5 5M21 9.5l-5 5"/>'),
+  camera: svg('<path d="M4 8h3.2L9 5.5h6L16.8 8H20a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.2" r="3.4"/>'),
+  undo: svg('<path d="M8.5 5 4 9.5 8.5 14M4.5 9.5H14a5.2 5.2 0 0 1 0 10.4H9"/>'),
+  menu: svg('<path d="M4 7h16M4 12h16M4 17h16"/>'),
+  trash: svg('<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.4L17.5 7M10.2 10.5v5.5M13.8 10.5v5.5"/>'),
+  mirror: svg('<path d="M12 3v18M8.5 7.5 3 17h5.5zM15.5 7.5 21 17h-5.5z"/>'),
+  close: svg('<path d="M6 6l12 12M18 6 6 18"/>'),
+  back: svg('<path d="M14.5 5.5 8 12l6.5 6.5"/>'),
+};
