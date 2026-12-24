@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { demoContext, itemById, ITEMS } from '../src/game/items';
 import { Life, type WakeEvent } from '../src/game/life';
@@ -91,7 +91,10 @@ describe('saving', () => {
 });
 
 describe('life', () => {
+  afterEach(() => vi.restoreAllMocks());
   it('fires wake events in order and settles to calm idle motion', () => {
+    // Snowmen wave by themselves after 9 to 19 seconds; this makes it 14, after the test is over.
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
     const s = snowman();
     const events: WakeEvent[] = [];
     const life = new Life(s, (e) => {
