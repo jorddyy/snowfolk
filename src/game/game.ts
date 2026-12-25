@@ -1926,8 +1926,9 @@ export class Game {
     this.ghost.decos.forEach((d) => (d.outer.visible = false));
     cam.fov = (Math.atan(Math.tan((old.fov * Math.PI) / 360) * fraction) * 360) / Math.PI;
     cam.aspect = width / height;
-    cam.clearViewOffset();
-    cam.updateProjectionMatrix();
+    // The picture on screen may be moved up or down; the photo must show the same part.
+    const shift = old.view ? old.view.offsetY / old.view.fullHeight : 0;
+    cam.setViewOffset(width, height, 0, (shift / fraction) * height, width, height);
     const flakes = this.snowfall.uniforms.uScale.value;
     const scale = height / (2 * Math.tan((cam.fov * Math.PI) / 360));
     for (const u of [this.snowfall.uniforms, this.snowDust.uniforms, this.smoke.uniforms, this.magic.uniforms]) u.uScale.value = scale;
@@ -1949,6 +1950,7 @@ export class Game {
       this.ghost.decos.forEach((d) => (d.outer.visible = true));
       cam.fov = old.fov;
       cam.aspect = old.aspect;
+      cam.clearViewOffset();
       if (old.view) cam.setViewOffset(old.view.fullWidth, old.view.fullHeight, old.view.offsetX, old.view.offsetY, old.view.width, old.view.height);
       cam.updateProjectionMatrix();
       for (const u of [this.snowfall.uniforms, this.snowDust.uniforms, this.smoke.uniforms, this.magic.uniforms]) u.uScale.value = flakes;

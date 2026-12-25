@@ -195,7 +195,7 @@ dialog h2 { font: 400 27px/1.1 'Bagel Fat One', sans-serif; margin: 0 0 14px; }
 .fine { color: var(--ink-soft); font-size: 15px; margin: 22px 0 10px; }
 .dialog-close { position: absolute; right: 18px; top: 18px; }
 #photo-dialog { width: fit-content; max-width: calc(100vw - 40px); padding: 20px; }
-#photo-result { display: block; max-width: min(1000px, calc(100vw - 80px)); max-height: calc(100vh - 170px); border-radius: 6px; }
+#photo-result { display: block; margin: 0 auto; max-width: min(1000px, calc(100vw - 80px)); max-height: calc(100vh - 170px); border-radius: 6px; }
 .row { display: flex; justify-content: flex-end; gap: 12px; margin-top: 18px; padding-bottom: 4px; }
 
 @media (max-width: 1080px) {
@@ -234,7 +234,8 @@ dialog h2 { font: 400 27px/1.1 'Bagel Fat One', sans-serif; margin: 0 0 14px; }
   #photo-dialog { padding: 14px; }
   #photo-result { max-width: calc(100vw - 68px); max-height: calc(100vh - 150px); }
   .row { justify-content: center; }
-  .row .btn { padding: 0 16px; }
+  .row { gap: 10px; flex-wrap: wrap; }
+  .row .btn { flex: 1 1 auto; padding: 0 8px; font-size: clamp(14px, 4.2vw, 16px); }
   .hint { bottom: calc(20px + var(--sb)); padding: 0 16px; }
   .hint p { font-size: 17px; }
   .hint small { font-size: 14px; }
@@ -266,8 +267,9 @@ dialog h2 { font: 400 27px/1.1 'Bagel Fat One', sans-serif; margin: 0 0 14px; }
   #remove { grid-area: 4 / 3; }
   #wake { grid-area: 4 / 4; padding: 0 16px; }
   .photo-bar { flex-wrap: wrap; justify-content: center; width: 100%; gap: 14px 0; }
-  .photo-bar .frames { order: -1; margin: 0 10px; }
-  .photo-bar .frames button { padding: 0 12px; font-size: 14px; white-space: nowrap; }
+  /* The buttons share the full width, so long words and larger letters still fit */
+  .photo-bar .frames { order: -1; width: min(calc(100% - 20px), 400px); }
+  .photo-bar .frames button { flex: 1 1 auto; padding: 0; font-size: clamp(12px, 3.8vw, 15px); white-space: nowrap; }
   .photo-bar #photo-exit { position: absolute; left: 20px; bottom: 11px; }
 }
 @media (max-height: 480px) and (orientation: landscape) {
@@ -286,6 +288,7 @@ dialog h2 { font: 400 27px/1.1 'Bagel Fat One', sans-serif; margin: 0 0 14px; }
   /* Buttons go beside the picture, where there is room */
   .photo-bar { left: auto; right: calc(14px + var(--sr)); bottom: 0; top: 0; translate: none; flex-direction: column-reverse; justify-content: center; gap: 14px; }
   .frames { flex-direction: column; }
+  .touch .frames button { padding: 0 12px; font-size: 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: 0.01s !important; transition-duration: 0.01s !important; }
